@@ -27,6 +27,17 @@ from openproject_chain.workflows.task1b_feedback_chain import (
     run_task1b,
 )
 from openproject_chain.workflows.task2a_linear_planning import PlanValidationError, run_task2a
+from openproject_chain.workflows.task2b_langgraph import (
+    ExecutionMode,
+    PlanningRunSnapshot,
+    resume_planning_run,
+    start_planning_run,
+)
+from openproject_chain.workflows.task2c_time_travel import (
+    fork_with_alternative_method,
+    list_checkpoints,
+    replay_from_checkpoint,
+)
 
 app = typer.Typer(name="openproject-chain", help="OpenProject-Chain workshop CLI.")
 console = Console()
@@ -294,6 +305,242 @@ def task2a(
         f"Puffer: {report.buffer_days} AT | "
         f"Artefakt: {result.artifact_path}"
     )
+
+
+def _render_snapshot(snap: PlanningRunSnapshot) -> None:
+    console.print(
+        f"Thread: [bold]{snap.thread_id}[/bold] | Status: [bold]{snap.status}[/bold] | "
+        f"Checkpoint: {snap.checkpoint_id} | Next: {', '.join(snap.next_nodes) or '-'}"
+    )
+    if snap.interrupt_payload is not None:
+        console.print(
+            Panel(
+                str(snap.interrupt_payload.get("type") or "interrupt"),
+                title="HITL-Interrupt aktiv",
+            )
+        )
+
+
+@app.command("task2b-start")
+def task2b_start(
+    thread_id: Annotated[str, typer.Option("--thread-id", help="LangGraph thread ID.")] = "run-2b",
+    execution_mode: Annotated[
+        ExecutionMode,
+        typer.Option("--execution-mode", help="dry_run (default) or live_write."),
+    ] = "dry_run",
+    project_id: Annotated[
+        str | None, typer.Option("--project-id", help="OpenProject project ID or slug.")
+    ] = None,
+    mcp_url: Annotated[
+        str | None, typer.Option("--mcp-url", help="Override OpenProject 18 MCP URL.")
+    ] = None,
+    api_key: Annotated[
+        str | None, typer.Option("--api-key", help="Override OpenProject API key.")
+    ] = None,
+    current_date: Annotated[
+        str | None, typer.Option("--current-date", help="Override SCENARIO_CURRENT_DATE.")
+    ] = None,
+    auth_scheme: Annotated[
+        AuthScheme, typer.Option("--auth-scheme", help="bearer or basic.")
+    ] = "bearer",
+) -> None:
+    """Aufgabe 2B: Zustandsbasierte Planung mit LangGraph starten."""
+    settings = get_client_settings()
+    target = _resolve_target_or_exit(
+        project_id=project_id,
+        mcp_url=mcp_url,
+        api_key=api_key,
+        auth_scheme=auth_scheme,
+        current_date=current_date,
+    )
+    mcp_client = _build_mcp_client(target)
+    snap = asyncio.run(
+        start_planning_run(
+            mcp_client,
+            target.project_id,
+            settings,
+            thread_id=thread_id,
+            execution_mode=execution_mode,
+            current_date=target.current_date,
+            remaining_workdays=target.remaining_workdays,
+            hours_per_workday=target.hours_per_workday,
+        )
+    )
+    _render_snapshot(snap)
+
+
+@app.command("task2b-resume")
+def task2b_resume(
+    thread_id: Annotated[str, typer.Option("--thread-id", help="LangGraph thread ID.")],
+    action: Annotated[
+        str,
+        typer.Option(
+            "--action",
+            help="approve|request_changes|reject|retry_with_guidance|change_method|abort",
+        ),
+    ],
+    feedback: Annotated[str, typer.Option("--feedback", help="Optional HITL feedback.")] = "",
+    forced_method: Annotated[
+        str | None, typer.Option("--forced-method", help="Optional method for change_method.")
+    ] = None,
+    execution_mode: Annotated[
+        ExecutionMode | None,
+        typer.Option("--execution-mode", help="Optional execution_mode override."),
+    ] = None,
+    project_id: Annotated[
+        str | None, typer.Option("--project-id", help="OpenProject project ID or slug.")
+    ] = None,
+    mcp_url: Annotated[
+        str | None, typer.Option("--mcp-url", help="Override OpenProject 18 MCP URL.")
+    ] = None,
+    api_key: Annotated[
+        str | None, typer.Option("--api-key", help="Override OpenProject API key.")
+    ] = None,
+    auth_scheme: Annotated[
+        AuthScheme, typer.Option("--auth-scheme", help="bearer or basic.")
+    ] = "bearer",
+) -> None:
+    """Aufgabe 2B/2C: Pausierten LangGraph-Thread per Command(resume=...) fortsetzen."""
+    settings = get_client_settings()
+    target = _resolve_target_or_exit(
+        project_id=project_id,
+        mcp_url=mcp_url,
+        api_key=api_key,
+        auth_scheme=auth_scheme,
+    )
+    mcp_client = _build_mcp_client(target)
+    decision: dict[str, str] = {"action": action, "feedback": feedback}
+    if forced_method is not None:
+        decision["forced_method"] = forced_method
+    if execution_mode is not None:
+        decision["execution_mode"] = execution_mode
+
+    snap = asyncio.run(
+        resume_planning_run(
+            mcp_client,
+            settings,
+            thread_id=thread_id,
+            decision=decision,
+        )
+    )
+    _render_snapshot(snap)
+
+
+@app.command("task2c-history")
+def task2c_history(
+    thread_id: Annotated[str, typer.Option("--thread-id", help="LangGraph thread ID.")],
+) -> None:
+    """Aufgabe 2C: Checkpoints aus checkpoints.sqlite tabellarisch anzeigen."""
+    settings = get_client_settings()
+    entries = asyncio.run(
+        list_checkpoints(
+            settings.checkpoints_db_path,
+            thread_id,
+            client_settings=settings,
+        )
+    )
+    table = Table(title=f"Checkpoints für Thread '{thread_id}'")
+    table.add_column("Checkpoint-ID")
+    table.add_column("Letzter Node")
+    table.add_column("Revision", justify="right")
+    table.add_column("Methode")
+    table.add_column("Valid")
+    table.add_column("Puffer (AT)", justify="right")
+    table.add_column("Modus")
+    for entry in entries:
+        table.add_row(
+            entry.checkpoint_id,
+            entry.last_node or "-",
+            str(entry.revision_count),
+            entry.selected_method_name or "-",
+            str(entry.is_valid) if entry.is_valid is not None else "-",
+            f"{entry.buffer_days:.1f}" if entry.buffer_days is not None else "-",
+            entry.execution_mode,
+        )
+    console.print(table)
+
+
+@app.command("task2c-replay")
+def task2c_replay(
+    thread_id: Annotated[str, typer.Option("--thread-id", help="LangGraph thread ID.")],
+    checkpoint_id: Annotated[str, typer.Option("--checkpoint-id", help="Checkpoint ID.")],
+    project_id: Annotated[
+        str | None, typer.Option("--project-id", help="OpenProject project ID or slug.")
+    ] = None,
+    mcp_url: Annotated[
+        str | None, typer.Option("--mcp-url", help="Override OpenProject 18 MCP URL.")
+    ] = None,
+    api_key: Annotated[
+        str | None, typer.Option("--api-key", help="Override OpenProject API key.")
+    ] = None,
+    auth_scheme: Annotated[
+        AuthScheme, typer.Option("--auth-scheme", help="bearer or basic.")
+    ] = "bearer",
+) -> None:
+    """Aufgabe 2C: Dry-Run Replay ab einer historischen checkpoint_id."""
+    settings = get_client_settings()
+    target = _resolve_target_or_exit(
+        project_id=project_id,
+        mcp_url=mcp_url,
+        api_key=api_key,
+        auth_scheme=auth_scheme,
+    )
+    mcp_client = _build_mcp_client(target)
+    comp = asyncio.run(
+        replay_from_checkpoint(
+            settings.checkpoints_db_path,
+            thread_id,
+            checkpoint_id,
+            settings,
+            mcp_client=mcp_client,
+        )
+    )
+    console.print(
+        f"Replay abgeschlossen (dry_run) | Original-Hash: {comp.original_plan_hash[:12]} | "
+        f"Replay-Hash: {comp.replayed_plan_hash[:12]} | Identisch: {comp.plans_match}"
+    )
+
+
+@app.command("task2c-fork")
+def task2c_fork(
+    thread_id: Annotated[str, typer.Option("--thread-id", help="LangGraph thread ID.")],
+    method: Annotated[str, typer.Option("--method", help="Alternative research method.")],
+    checkpoint_id: Annotated[
+        str | None, typer.Option("--checkpoint-id", help="Optional source checkpoint ID.")
+    ] = None,
+    project_id: Annotated[
+        str | None, typer.Option("--project-id", help="OpenProject project ID or slug.")
+    ] = None,
+    mcp_url: Annotated[
+        str | None, typer.Option("--mcp-url", help="Override OpenProject 18 MCP URL.")
+    ] = None,
+    api_key: Annotated[
+        str | None, typer.Option("--api-key", help="Override OpenProject API key.")
+    ] = None,
+    auth_scheme: Annotated[
+        AuthScheme, typer.Option("--auth-scheme", help="bearer or basic.")
+    ] = "bearer",
+) -> None:
+    """Aufgabe 2C: Fork vor select_method mit neuer Forschungsmethode (dry_run)."""
+    settings = get_client_settings()
+    target = _resolve_target_or_exit(
+        project_id=project_id,
+        mcp_url=mcp_url,
+        api_key=api_key,
+        auth_scheme=auth_scheme,
+    )
+    mcp_client = _build_mcp_client(target)
+    fork_res = asyncio.run(
+        fork_with_alternative_method(
+            settings.checkpoints_db_path,
+            thread_id,
+            method,
+            settings,
+            checkpoint_id=checkpoint_id,
+            mcp_client=mcp_client,
+        )
+    )
+    _render_snapshot(fork_res.snapshot)
 
 
 if __name__ == "__main__":
