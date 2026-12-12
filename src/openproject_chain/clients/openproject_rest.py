@@ -273,3 +273,73 @@ class OpenProjectRESTClient:
             f"/api/v3/work_packages/{work_package_id}/activities",
             json_body=payload,
         )
+
+    def list_users(self, page_size: int = 100) -> list[dict[str, Any]]:
+        """List OpenProject users (admin only)."""
+        return self._collect_paginated("/api/v3/users", page_size=page_size)
+
+    def create_user(
+        self,
+        *,
+        login: str,
+        first_name: str,
+        last_name: str,
+        email: str,
+        password: str,
+        admin: bool = False,
+        status: str = "active",
+    ) -> dict[str, Any]:
+        """Create a new OpenProject user (admin only, refuses tenant-scoped client)."""
+        if self.assigned_project_id is not None:
+            raise PermissionError("Cannot create users under tenant-scoped client.")
+        payload: dict[str, Any] = {
+            "login": login,
+            "firstName": first_name,
+            "lastName": last_name,
+            "email": email,
+            "password": password,
+            "admin": admin,
+            "status": status,
+        }
+        return self._request_write("POST", "/api/v3/users", json_body=payload)
+
+    def list_roles(self, page_size: int = 100) -> list[dict[str, Any]]:
+        """List available OpenProject project roles."""
+        return self._collect_paginated("/api/v3/roles", page_size=page_size)
+
+    def list_memberships(
+        self,
+        project_id: int | str,
+        page_size: int = 100,
+    ) -> list[dict[str, Any]]:
+        """List memberships belonging to a specific OpenProject project."""
+        all_memberships = self._collect_paginated("/api/v3/memberships", page_size=page_size)
+        expected_suffix = f"/projects/{project_id}"
+        matched: list[dict[str, Any]] = []
+        for item in all_memberships:
+            links = item.get("_links")
+            if isinstance(links, dict):
+                proj_link = links.get("project")
+                if isinstance(proj_link, dict):
+                    href = str(proj_link.get("href") or "")
+                    if href.rstrip("/").endswith(expected_suffix):
+                        matched.append(item)
+        return matched
+
+    def create_membership(
+        self,
+        project_id: int | str,
+        user_id: int,
+        role_ids: list[int],
+    ) -> dict[str, Any]:
+        """Assign a user to an OpenProject project with given role IDs."""
+        if self.assigned_project_id is not None:
+            raise PermissionError("Cannot create memberships under tenant-scoped client.")
+        payload: dict[str, Any] = {
+            "_links": {
+                "project": {"href": f"/api/v3/projects/{project_id}"},
+                "principal": {"href": f"/api/v3/users/{user_id}"},
+                "roles": [{"href": f"/api/v3/roles/{rid}"} for rid in role_ids],
+            }
+        }
+        return self._request_write("POST", "/api/v3/memberships", json_body=payload)
