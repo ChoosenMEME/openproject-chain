@@ -1,0 +1,93 @@
+{% extends "client/layout.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Lokale Einstellungen · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Lokale Einstellungen &amp; API-Key</h1>
+    <p>Ihr persönlicher OpenProject-API-Key wird ausschließlich lokal in <code class="opc-code">client_session.json</code> gespeichert und niemals an den Workshop-Server übertragen.</p>
+  </div>
+</div>
+
+{% if flash_message %}
+<div class="opc-banner success ds-row" role="status">
+  {{ icon("check") }}
+  <span>{{ flash_message }}</span>
+</div>
+{% endif %}
+
+{% if access_status and not access_status.ok %}
+<div class="opc-banner danger ds-row" role="alert">
+  {{ icon("alert") }}
+  <span>{{ access_status.message }} {{ access_status.hint }}</span>
+</div>
+{% endif %}
+
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <div>
+      <h2>Persönlicher OpenProject-API-Key</h2>
+      <small>
+        Aktive Quelle:
+        {% if key_source == "session" %}
+        <span class="ds-status success">{{ icon("key") }}<span>Lokal gespeichert</span></span>
+        {% elif key_source == "env" %}
+        <span class="ds-status progress">{{ icon("key") }}<span>Umgebungsvariable OPENPROJECT_API_KEY</span></span>
+        {% else %}
+        <span class="ds-status danger">{{ icon("alert") }}<span>Nicht hinterlegt</span></span>
+        {% endif %}
+      </small>
+    </div>
+  </div>
+
+  <form method="post" action="/settings/api-key" class="ds-stack">
+    <div class="ds-field">
+      <label for="openproject_api_key">Neuer persönlicher OpenProject-API-Key</label>
+      <input
+        id="openproject_api_key"
+        name="openproject_api_key"
+        type="password"
+        class="ds-input"
+        autocomplete="off"
+        placeholder="Persönliches Zugriffstoken aus OpenProject eingeben"
+        {% if api_key_error %}aria-invalid="true" aria-describedby="settings-api-key-error"{% else %}aria-describedby="settings-api-key-hint"{% endif %}
+      >
+      {% if api_key_error %}
+      <span id="settings-api-key-error" class="opc-error-text" role="alert">{{ api_key_error }}</span>
+      {% else %}
+      <span id="settings-api-key-hint" class="opc-field-hint">
+        OpenProject → Mein Konto → Zugriffstoken → + API. Leer lassen, um auf die lokale Umgebungsvariable OPENPROJECT_API_KEY zurückzufallen.
+      </span>
+      {% endif %}
+    </div>
+    <div class="ds-row">
+      <button type="submit" class="ds-btn ds-btn-primary">
+        {{ icon("key") }}
+        <span>Lokal speichern &amp; prüfen</span>
+      </button>
+    </div>
+  </form>
+
+  <form method="post" action="/settings/check-connection" class="ds-row">
+    <button type="submit" class="ds-btn">
+      {{ icon("refresh") }}
+      <span>Projektzugriff #{{ bootstrap.openproject.project_id }} jetzt prüfen</span>
+    </button>
+  </form>
+</section>
+
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <h2>Lokale Sitzung</h2>
+  </div>
+  <p class="muted">Entfernt <code class="opc-code">client_session.json</code> und den Offline-Cache auf diesem Gerät. Bei einem Gerätewechsel muss der Dozent zusätzlich die Server-Session zurücksetzen.</p>
+  <form method="post" action="/logout">
+    <button type="submit" class="ds-btn ds-btn-danger">
+      {{ icon("logout") }}
+      <span>Lokal abmelden</span>
+    </button>
+  </form>
+</section>
+{% endblock %}

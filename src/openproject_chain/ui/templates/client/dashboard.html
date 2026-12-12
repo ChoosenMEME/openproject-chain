@@ -18,6 +18,18 @@
 </div>
 {% endif %}
 
+{% if not has_api_key %}
+<div class="opc-banner danger ds-row" role="alert">
+  {{ icon("alert") }}
+  <span>Kein persönlicher OpenProject-API-Key hinterlegt. Bitte unter <a href="/settings">Lokale Einstellungen</a> ergänzen.</span>
+</div>
+{% elif access_status and not access_status.ok %}
+<div class="opc-banner danger ds-row" role="alert">
+  {{ icon("alert") }}
+  <span>{{ access_status.message }} <a href="/settings">API-Key in den lokalen Einstellungen prüfen</a>.</span>
+</div>
+{% endif %}
+
 <section class="ds-grid" aria-label="Szenario-Rahmendaten">
   <article class="ds-card">
     <small>Freigeschaltete Aufgaben</small>

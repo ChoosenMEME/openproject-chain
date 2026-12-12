@@ -1,0 +1,63 @@
+{% extends "auth_base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Teilnehmer-Anmeldung · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<section class="ds-card opc-auth-card ds-stack">
+  <div>
+    <h1>Workshop-Anmeldung</h1>
+    <p class="muted">Melden Sie sich mit Ihrem vom Dozenten angelegten Anzeigenamen und Ihrem persönlichen OpenProject-API-Key an.</p>
+  </div>
+
+  {% if error %}
+  <div class="opc-banner danger ds-row" role="alert">
+    {{ icon("alert") }}
+    <span>{{ error }}</span>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/login" class="ds-stack">
+    <div class="ds-field">
+      <label for="display_name">Anzeigename (wie vom Dozenten angelegt)</label>
+      <input
+        id="display_name"
+        name="display_name"
+        type="text"
+        class="ds-input"
+        minlength="2"
+        maxlength="40"
+        value="{{ display_name or '' }}"
+        placeholder="z. B. Ada Lovelace"
+        required
+      >
+    </div>
+
+    <div class="ds-field">
+      <label for="openproject_api_key">Persönlicher OpenProject-API-Key</label>
+      <input
+        id="openproject_api_key"
+        name="openproject_api_key"
+        type="password"
+        class="ds-input"
+        autocomplete="off"
+        placeholder="{% if has_env_api_key %}Optional (lokal über OPENPROJECT_API_KEY gesetzt){% else %}Zugriffstoken aus OpenProject → Mein Konto{% endif %}"
+        {% if api_key_error %}aria-invalid="true" aria-describedby="api-key-error"{% else %}aria-describedby="api-key-hint"{% endif %}
+        {% if not has_env_api_key %}required{% endif %}
+      >
+      {% if api_key_error %}
+      <span id="api-key-error" class="opc-error-text" role="alert">{{ api_key_error }}</span>
+      {% else %}
+      <span id="api-key-hint" class="opc-field-hint">
+        Wird ausschließlich lokal gespeichert und niemals an den Workshop-Server gesendet.
+      </span>
+      {% endif %}
+    </div>
+
+    <button type="submit" class="ds-btn ds-btn-primary">
+      {{ icon("play") }}
+      <span>Anmelden &amp; Verbindung prüfen</span>
+    </button>
+  </form>
+</section>
+{% endblock %}

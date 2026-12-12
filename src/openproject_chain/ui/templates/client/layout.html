@@ -11,7 +11,7 @@
     <span>Übersicht</span>
   </a>
 
-  <span class="ds-nav-label" style="margin-top: var(--s3);">Aufgabenstufen</span>
+  <span class="ds-nav-label opc-nav-sep">Aufgabenstufen</span>
   {% for tid in task_ids %}
     {% set is_unlocked = tid in bootstrap.unlocked_tasks %}
     {% if is_unlocked %}
@@ -29,6 +29,12 @@
     </button>
     {% endif %}
   {% endfor %}
+
+  <span class="ds-nav-label opc-nav-sep">Client</span>
+  <a href="/settings" {% if active_page == "settings" %}aria-current="page"{% endif %}>
+    {{ icon("key") }}
+    <span>Lokale Einstellungen</span>
+  </a>
 </nav>
 {% endblock %}
 

@@ -359,6 +359,7 @@ async def test_task2b_escalation_and_abort(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OPENPROJECT_API_KEY", "secret-client-op-token")
     settings = ClientSettings()
 
     c_llm, m_llm, r_llm, p_llm = _static_llms(lambda _pv: _make_plan(effort_wp07=20.0))
@@ -407,7 +408,11 @@ async def test_task2b_escalation_and_abort(
     )
     assert snap3.status == "completed"
     assert snap3.state["approval_status"] == "abort"
-    # Verify checkpoints.sqlite is readable via standard sqlite3
+    # Verify checkpoints.sqlite is readable and never persists API keys
     with sqlite3.connect(settings.checkpoints_db_path) as conn:
         count = conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0]
     assert count >= 1
+    assert "api_key" not in snap3.state
+    assert "secret-client-op-token" not in str(snap3.state)
+    raw_db_bytes = settings.checkpoints_db_path.read_bytes()
+    assert b"secret-client-op-token" not in raw_db_bytes

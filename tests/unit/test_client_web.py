@@ -10,7 +10,13 @@ import httpx
 from fastapi.testclient import TestClient
 
 from openproject_chain.client_web.app import create_client_app
-from openproject_chain.client_web.session_store import WorkshopServerClient
+from openproject_chain.client_web.session_store import (
+    LocalClientSession,
+    OpenProjectAccessStatus,
+    WorkshopServerClient,
+    resolve_effective_api_key,
+    verify_openproject_access,
+)
 from openproject_chain.config import ClientSettings, ServerSettings
 from openproject_chain.domain.plan_validator import validate_project_plan
 from openproject_chain.schemas.api import ClientBootstrapResponse
@@ -48,7 +54,10 @@ class _FakeWorkflowRunner:
         self,
         bootstrap: ClientBootstrapResponse,
         settings: ClientSettings,
+        *,
+        openproject_api_key: str = "",
     ) -> Task1AResult:
+        del openproject_api_key
         res = Task1AResult(
             project_id=bootstrap.openproject.project_id,
             model=settings.llm_model,
@@ -74,8 +83,10 @@ class _FakeWorkflowRunner:
         self,
         bootstrap: ClientBootstrapResponse,
         settings: ClientSettings,
+        *,
+        openproject_api_key: str = "",
     ) -> Task1BResult:
-        del settings
+        del settings, openproject_api_key
         return Task1BResult(
             project_id=bootstrap.openproject.project_id,
             context=ProjectContext(project_id=bootstrap.openproject.project_id),
@@ -103,8 +114,10 @@ class _FakeWorkflowRunner:
         self,
         bootstrap: ClientBootstrapResponse,
         settings: ClientSettings,
+        *,
+        openproject_api_key: str = "",
     ) -> Task2AResult:
-        del settings
+        del settings, openproject_api_key
         bad_plan = _make_plan(effort_wp07=16.0)
         ctx = _make_context()
         rep = validate_project_plan(bad_plan, ctx)
@@ -133,8 +146,9 @@ class _FakeWorkflowRunner:
         *,
         thread_id: str,
         execution_mode: ExecutionMode,
+        openproject_api_key: str = "",
     ) -> PlanningRunSnapshot:
-        del bootstrap, settings
+        del bootstrap, settings, openproject_api_key
         plan = _make_plan(effort_wp07=9.0)
         return PlanningRunSnapshot(
             thread_id=thread_id,
@@ -178,8 +192,9 @@ class _FakeWorkflowRunner:
         *,
         thread_id: str,
         decision: dict[str, Any],
+        openproject_api_key: str = "",
     ) -> PlanningRunSnapshot:
-        del bootstrap, settings, decision
+        del bootstrap, settings, decision, openproject_api_key
         plan = _make_plan(effort_wp07=9.0)
         return PlanningRunSnapshot(
             thread_id=thread_id,
@@ -230,8 +245,9 @@ class _FakeWorkflowRunner:
         *,
         thread_id: str,
         checkpoint_id: str,
+        openproject_api_key: str = "",
     ) -> ReplayComparison:
-        del bootstrap, settings
+        del bootstrap, settings, openproject_api_key
         snap = PlanningRunSnapshot(
             thread_id=thread_id,
             checkpoint_id=checkpoint_id,
@@ -254,8 +270,9 @@ class _FakeWorkflowRunner:
         *,
         thread_id: str,
         new_method: str,
+        openproject_api_key: str = "",
     ) -> ForkResult:
-        del bootstrap, settings
+        del bootstrap, settings, openproject_api_key
         fork_plan = _make_plan(effort_wp07=7.0, method_name=new_method)
         snap = PlanningRunSnapshot(
             thread_id=thread_id,
@@ -276,14 +293,30 @@ class _FakeWorkflowRunner:
         )
 
 
+def _ok_checker(_base_url: str, _api_key: str, project_id: int | str) -> OpenProjectAccessStatus:
+    return OpenProjectAccessStatus(
+        ok=True,
+        status_code=200,
+        message=f"Zugriff auf Projekt #{project_id} OK.",
+        project_name="Workshop Ada",
+    )
+
+
 def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> None:
     server_settings = ServerSettings(
         _env_file=None,  # type: ignore[call-arg]
         instructor_password_hash=hash_password("pw", iterations=1_000),
         session_secret_key="sec",
-        server_db_path=tmp_path / "server.sqlite",
+        openproject_api_key="server-admin-secret",
+        data_dir=tmp_path,
     )
     server_db = ServerDatabase(server_settings.server_db_path)
+    server_db.create_participant(
+        display_name="Ada Lovelace",
+        project_id=1001,
+        project_identifier="ws-ada",
+        project_name="Workshop Ada",
+    )
     server_app = create_server_app(
         server_settings,
         database=server_db,
@@ -293,7 +326,7 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     client_settings = ClientSettings(
         _env_file=None,  # type: ignore[call-arg]
         workshop_server_url="http://workshop.test",
-        client_data_dir=tmp_path / "client_data",
+        data_dir=tmp_path / "client_data",
     )
     srv_client = WorkshopServerClient(
         "http://workshop.test",
@@ -303,20 +336,43 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
         client_settings,
         server_client=srv_client,
         workflow_runner=_FakeWorkflowRunner(),
+        access_checker=_ok_checker,
     )
     tc = TestClient(client_app)
 
-    # 1. Initial visit shows centered registration card
+    # 1. Initial visit shows centered login card with personal API key field
     home = tc.get("/")
     assert home.status_code == 200
     assert "Workshop-Anmeldung" in home.text
     assert 'name="display_name"' in home.text
+    assert 'name="openproject_api_key"' in home.text
+    assert 'type="password"' in home.text
 
-    # 2. Register persists session + cache and shows locked tasks
-    reg = tc.post("/register", data={"display_name": "Ada Lovelace"}, follow_redirects=True)
+    # 1b. Missing API key shows inline field error without calling server
+    missing_key = tc.post("/login", data={"display_name": "Ada Lovelace", "openproject_api_key": ""})
+    assert missing_key.status_code == 400
+    assert 'id="api-key-error"' in missing_key.text
+
+    # 1c. Unknown participant returns 404 from server
+    unknown_user = tc.post(
+        "/login",
+        data={"display_name": "Unbekannt", "openproject_api_key": "ada-personal-secret"},
+    )
+    assert unknown_user.status_code == 404
+    assert "Teilnehmer nicht gefunden" in unknown_user.text
+
+    # 2. Login persists session + personal key locally ONLY and shows locked tasks
+    reg = tc.post(
+        "/login",
+        data={"display_name": "Ada Lovelace", "openproject_api_key": "ada-personal-secret"},
+        follow_redirects=True,
+    )
     assert reg.status_code == 200
     assert client_settings.session_file_path.is_file()
     assert client_settings.state_cache_path.is_file()
+    session_raw = client_settings.session_file_path.read_text(encoding="utf-8")
+    assert "ada-personal-secret" in session_raw
+    assert "server-admin-secret" not in session_raw
     assert "Wartet auf Freischaltung durch Dozenten" in reg.text
 
     # Locked task POST returns 403
@@ -385,8 +441,142 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
             transport=httpx.MockTransport(_failing_handler),
         ),
         workflow_runner=_FakeWorkflowRunner(),
+        access_checker=_ok_checker,
     )
     offline_tc = TestClient(offline_app)
     offline_dash = offline_tc.get("/dashboard")
     assert offline_dash.status_code == 200
     assert "Offline-Cache aktiv" in offline_dash.text
+
+
+def test_personal_api_key_never_sent_to_server_and_settings_handles_401_403(
+    tmp_path: Path,
+) -> None:
+    captured_server_bodies: list[bytes] = []
+
+    server_settings = ServerSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        instructor_password_hash=hash_password("pw", iterations=1_000),
+        session_secret_key="sec",
+        data_dir=tmp_path,
+    )
+    server_db = ServerDatabase(server_settings.server_db_path)
+    server_db.create_participant(display_name="Grace Hopper", project_id=77)
+    server_app = create_server_app(
+        server_settings,
+        database=server_db,
+        provisioner=_FakeProvisioner(),
+    )
+    inner_transport = httpx.ASGITransport(app=server_app)
+
+    class _SpyTransport(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            captured_server_bodies.append(request.content)
+            return await inner_transport.handle_async_request(request)
+
+    def _op_handler(request: httpx.Request) -> httpx.Response:
+        auth = request.headers.get("Authorization", "")
+        if auth == "Bearer bad-key":
+            return httpx.Response(401, json={"message": "Unauthorized"})
+        if auth == "Bearer no-member-key":
+            return httpx.Response(403, json={"message": "Forbidden"})
+        return httpx.Response(200, json={"id": 77, "name": "Grace Projekt"})
+
+    op_transport = httpx.MockTransport(_op_handler)
+
+    def _real_checker(base_url: str, api_key: str, project_id: int | str) -> OpenProjectAccessStatus:
+        return verify_openproject_access(base_url, api_key, project_id, transport=op_transport)
+
+    client_settings = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        workshop_server_url="http://workshop.test",
+        data_dir=tmp_path / "client_data",
+    )
+    client_app = create_client_app(
+        client_settings,
+        server_client=WorkshopServerClient("http://workshop.test", transport=_SpyTransport()),
+        workflow_runner=_FakeWorkflowRunner(),
+        access_checker=_real_checker,
+    )
+    tc = TestClient(client_app)
+
+    # Login with invalid OpenProject key -> server login succeeds, redirects/renders /settings
+    resp_401 = tc.post(
+        "/login",
+        data={"display_name": "Grace Hopper", "openproject_api_key": "bad-key"},
+    )
+    assert resp_401.status_code == 400
+    assert 'id="settings-api-key-error"' in resp_401.text
+    assert "401" in resp_401.text
+    # Ensure personal key was NEVER sent to workshop server
+    assert all(b"bad-key" not in body for body in captured_server_bodies)
+
+    # Update to key lacking project membership -> 403 inline error
+    resp_403 = tc.post("/settings/api-key", data={"openproject_api_key": "no-member-key"})
+    assert resp_403.status_code == 400
+    assert 'id="settings-api-key-error"' in resp_403.text
+    assert "403" in resp_403.text
+
+    # Update to valid key -> succeeds and never exposes raw key in HTML
+    resp_ok = tc.post("/settings/api-key", data={"openproject_api_key": "good-key"})
+    assert resp_ok.status_code == 200
+    assert "erfolgreich geprüft" in resp_ok.text
+    assert "good-key" not in resp_ok.text
+    assert all(b"good-key" not in body for body in captured_server_bodies)
+
+
+def test_api_key_priority_session_over_env_fallback(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("OPENPROJECT_API_KEY", "env-fallback-key")
+    cfg = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        workshop_server_url="http://workshop.test",
+        openproject_api_key="env-fallback-key",
+        data_dir=tmp_path / "client_data",
+    )
+    key_env, src_env = resolve_effective_api_key(None, cfg)
+    assert key_env == "env-fallback-key"
+    assert src_env == "env"
+
+    server_settings = ServerSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        instructor_password_hash=hash_password("pw", iterations=1_000),
+        session_secret_key="sec",
+        data_dir=tmp_path,
+    )
+    server_db = ServerDatabase(server_settings.server_db_path)
+    server_db.create_participant(display_name="Env User", project_id=88)
+    server_app = create_server_app(
+        server_settings,
+        database=server_db,
+        provisioner=_FakeProvisioner(),
+    )
+    client_app = create_client_app(
+        cfg,
+        server_client=WorkshopServerClient(
+            "http://workshop.test",
+            transport=httpx.ASGITransport(app=server_app),
+        ),
+        workflow_runner=_FakeWorkflowRunner(),
+        access_checker=_ok_checker,
+    )
+    tc = TestClient(client_app)
+
+    # Login without entering key in form falls back to OPENPROJECT_API_KEY
+    login_resp = tc.post(
+        "/login",
+        data={"display_name": "Env User", "openproject_api_key": ""},
+        follow_redirects=False,
+    )
+    assert login_resp.status_code == 303
+    assert login_resp.headers["location"] == "/dashboard"
+
+    # Session key overrides env key
+    loaded = LocalClientSession.model_validate_json(cfg.session_file_path.read_text(encoding="utf-8"))
+    with_session_key = loaded.model_copy(update={"openproject_api_key": "ui-session-key"})
+    key_sess, src_sess = resolve_effective_api_key(with_session_key, cfg)
+    assert key_sess == "ui-session-key"
+    assert src_sess == "session"

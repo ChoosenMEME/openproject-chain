@@ -3,29 +3,139 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel
 
+from openproject_chain.clients.openproject_mcp import AuthScheme
+from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
 from openproject_chain.config import ClientSettings
 from openproject_chain.schemas.api import (
     ClientBootstrapResponse,
-    ClientReconnectRequest,
-    ClientRegisterRequest,
+    ClientLoginRequest,
     ClientRunReportRequest,
     ClientSessionResponse,
     TaskId,
 )
 
 
+class LocalClientSession(ClientSessionResponse):
+    """Locally persisted session including the participant's personal OpenProject API key.
+
+    Note: ``openproject_api_key`` is stored strictly locally in ``client_session.json``
+    and is NEVER transmitted to the workshop server or LangGraph state.
+    """
+
+    openproject_api_key: str = ""
+
+
+class OpenProjectAccessStatus(BaseModel):
+    """Result of verifying a personal OpenProject API key against the assigned project."""
+
+    ok: bool
+    status_code: int | None = None
+    message: str
+    hint: str = ""
+    project_name: str | None = None
+
+
 class CachedClientState(BaseModel):
-    """Offline fallback cache stored in /app/data/client_state_cache.json."""
+    """Offline fallback cache stored in DATA_DIR/client_state_cache.json."""
 
     bootstrap: ClientBootstrapResponse
     cached_at: str
+
+
+def resolve_effective_api_key(
+    session: LocalClientSession | None,
+    settings: ClientSettings,
+) -> tuple[str, Literal["session", "env", "none"]]:
+    """Return (api_key, source) with priority: local client_session.json > OPENPROJECT_API_KEY."""
+    if session is not None and session.openproject_api_key.strip():
+        return session.openproject_api_key.strip(), "session"
+    env_val = settings.openproject_api_key.strip() or os.environ.get("OPENPROJECT_API_KEY", "").strip()
+    if env_val:
+        return env_val, "env"
+    return "", "none"
+
+
+def verify_openproject_access(
+    base_url: str,
+    api_key: str,
+    project_id: int | str,
+    *,
+    auth_scheme: AuthScheme = "bearer",
+    transport: httpx.BaseTransport | None = None,
+) -> OpenProjectAccessStatus:
+    """Verify that ``api_key`` can access ``project_id`` on ``base_url`` via REST API v3."""
+    cleaned_key = api_key.strip()
+    if not cleaned_key:
+        return OpenProjectAccessStatus(
+            ok=False,
+            status_code=None,
+            message="Kein persönlicher OpenProject-API-Key hinterlegt.",
+            hint=(
+                "Bitte Ihren persönlichen API-Key eingeben (OpenProject -> Mein Konto -> "
+                "Zugriffstoken) oder OPENPROJECT_API_KEY lokal setzen."
+            ),
+        )
+
+    try:
+        with OpenProjectRESTClient(
+            base_url=base_url,
+            api_key=cleaned_key,
+            auth_scheme=auth_scheme,
+            max_get_retries=1,
+            timeout_seconds=10.0,
+            transport=transport,
+        ) as rest_client:
+            project = rest_client.get_project(project_id)
+        project_name = str(project.get("name") or f"Projekt #{project_id}")
+        return OpenProjectAccessStatus(
+            ok=True,
+            status_code=200,
+            message=f"Zugriff auf Projekt #{project_id} ({project_name}) erfolgreich geprüft.",
+            project_name=project_name,
+        )
+    except httpx.HTTPStatusError as exc:
+        code = exc.response.status_code
+        if code == 401:
+            return OpenProjectAccessStatus(
+                ok=False,
+                status_code=401,
+                message="OpenProject-Authentifizierung fehlgeschlagen (HTTP 401).",
+                hint=(
+                    "Bitte prüfen Sie Ihren persönlichen OpenProject-API-Key in OpenProject "
+                    "unter Mein Konto -> Zugriffstoken."
+                ),
+            )
+        if code in {403, 404}:
+            return OpenProjectAccessStatus(
+                ok=False,
+                status_code=code,
+                message=f"Kein Zugriff auf das zugewiesene Projekt #{project_id} (HTTP {code}).",
+                hint=(
+                    "Bitte prüfen Sie, ob Ihr OpenProject-Benutzer Mitglied dieses Projekts ist, "
+                    "oder wenden Sie sich an den Dozenten."
+                ),
+            )
+        return OpenProjectAccessStatus(
+            ok=False,
+            status_code=code,
+            message=f"OpenProject-Verbindungsprüfung fehlgeschlagen (HTTP {code}).",
+            hint="Bitte OpenProject-Erreichbarkeit und Projekt-ID prüfen.",
+        )
+    except httpx.HTTPError as exc:
+        return OpenProjectAccessStatus(
+            ok=False,
+            status_code=None,
+            message=f"OpenProject nicht erreichbar: {exc.__class__.__name__}.",
+            hint="Bitte Netzwerkverbindung und OPENPROJECT_BASE_URL prüfen.",
+        )
 
 
 class ClientSessionStore:
@@ -44,20 +154,29 @@ class ClientSessionStore:
         """Path to offline client_state_cache.json."""
         return self.settings.state_cache_path
 
-    def load_session(self) -> ClientSessionResponse | None:
+    def load_session(self) -> LocalClientSession | None:
         """Load local client session if present and valid."""
         if not self.session_path.is_file():
             return None
         try:
             raw = self.session_path.read_text(encoding="utf-8")
-            return ClientSessionResponse.model_validate_json(raw)
+            return LocalClientSession.model_validate_json(raw)
         except Exception:
             return None
 
-    def save_session(self, session: ClientSessionResponse) -> None:
-        """Persist client session to disk."""
+    def save_session(self, session: LocalClientSession) -> None:
+        """Persist local client session to disk."""
         self.session_path.parent.mkdir(parents=True, exist_ok=True)
         self.session_path.write_text(session.model_dump_json(indent=2), encoding="utf-8")
+
+    def update_openproject_api_key(self, api_key: str) -> LocalClientSession | None:
+        """Update only the local personal OpenProject API key inside client_session.json."""
+        session = self.load_session()
+        if session is None:
+            return None
+        updated = session.model_copy(update={"openproject_api_key": api_key.strip()})
+        self.save_session(updated)
+        return updated
 
     def clear_session(self) -> None:
         """Remove local session and cache files."""
@@ -133,20 +252,11 @@ class WorkshopServerClient:
             transport=self._transport,
         )
 
-    async def register(self, display_name: str) -> ClientSessionResponse:
-        """Register a new participant by display_name."""
-        req = ClientRegisterRequest(display_name=display_name)
+    async def login(self, display_name: str) -> ClientSessionResponse:
+        """Authenticate a pre-created participant by display_name (never sends API keys)."""
+        req = ClientLoginRequest(display_name=display_name)
         async with self._client() as client:
-            resp = await client.post("/api/v1/client/register", json=req.model_dump(mode="json"))
-        if resp.status_code >= 400:
-            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
-        return ClientSessionResponse.model_validate(resp.json())
-
-    async def reconnect(self, display_name: str, reconnect_code: str) -> ClientSessionResponse:
-        """Reconnect using display_name and a 6-digit one-time code."""
-        req = ClientReconnectRequest(display_name=display_name, reconnect_code=reconnect_code)
-        async with self._client() as client:
-            resp = await client.post("/api/v1/client/reconnect", json=req.model_dump(mode="json"))
+            resp = await client.post("/api/v1/client/login", json=req.model_dump(mode="json"))
         if resp.status_code >= 400:
             raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
         return ClientSessionResponse.model_validate(resp.json())
@@ -182,7 +292,7 @@ class WorkshopServerClient:
 async def resolve_client_state(
     store: ClientSessionStore,
     server_client: WorkshopServerClient,
-) -> tuple[ClientSessionResponse | None, ClientBootstrapResponse | None, bool]:
+) -> tuple[LocalClientSession | None, ClientBootstrapResponse | None, bool]:
     """Return (session, bootstrap, is_offline), falling back to client_state_cache.json."""
     session = store.load_session()
     if session is None:

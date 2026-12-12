@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from fastapi.testclient import TestClient
 
@@ -65,7 +66,7 @@ def test_static_design_css_served_identically_by_server_and_client(tmp_path: Pat
         _env_file=None,  # type: ignore[call-arg]
         instructor_password_hash=hash_password("pw", iterations=1_000),
         session_secret_key="sec",
-        server_db_path=tmp_path / "server.sqlite",
+        data_dir=tmp_path,
     )
     server_app = create_server_app(
         server_settings,
@@ -73,7 +74,7 @@ def test_static_design_css_served_identically_by_server_and_client(tmp_path: Pat
         provisioner=_FakeProvisioner(),
     )
     client_app = create_client_app(
-        ClientSettings(_env_file=None, client_data_dir=tmp_path / "client")  # type: ignore[call-arg]
+        ClientSettings(_env_file=None, data_dir=tmp_path / "client")  # type: ignore[call-arg]
     )
 
     for app in (server_app, client_app):
@@ -89,7 +90,7 @@ def test_rendered_auth_pages_use_design_css_once_and_accessible_labels(tmp_path:
         _env_file=None,  # type: ignore[call-arg]
         instructor_password_hash=hash_password("pw", iterations=1_000),
         session_secret_key="sec",
-        server_db_path=tmp_path / "server.sqlite",
+        data_dir=tmp_path,
     )
     server_client = TestClient(
         create_server_app(
@@ -104,3 +105,23 @@ def test_rendered_auth_pages_use_design_css_once_and_accessible_labels(tmp_path:
     assert 'label for="username"' in login_html
     assert 'label for="password"' in login_html
     assert 'class="ds-icon"' in login_html
+
+
+def test_client_login_and_settings_templates_have_zero_inline_styles() -> None:
+    for rel in ("client/login.html", "client/settings.html"):
+        text = (TEMPLATES_DIR / rel).read_text(encoding="utf-8")
+        assert 'style="' not in text, f"{rel} must not use inline style attributes"
+        assert 'type="password"' in text
+        assert 'class="ds-input"' in text
+
+
+def test_package_relative_ui_assets_load_from_arbitrary_cwd(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    app = create_client_app(
+        ClientSettings(_env_file=None, data_dir=tmp_path / "c")  # type: ignore[call-arg]
+    )
+    tc = TestClient(app)
+    assert tc.get("/").status_code == 200
+    assert tc.get("/static/design.css").status_code == 200
