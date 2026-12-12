@@ -1,0 +1,103 @@
+{% extends "client/layout.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Aufgabe 1A · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Aufgabe 1A – KI-Agent mit MCP ohne LangChain</h1>
+    <p>Reiner Python-Agent-Loop mit OpenAI-Client und offiziellem OpenProject-18-MCP-SDK (nur Lese-Tools).</p>
+  </div>
+  {% if is_unlocked %}
+  <form method="post" action="/tasks/1a/run">
+    <button type="submit" class="ds-btn ds-btn-primary">
+      {{ icon("play") }}
+      <span>Agent 1A starten</span>
+    </button>
+  </form>
+  {% endif %}
+</div>
+
+{% if not is_unlocked %}
+<div class="opc-banner warning ds-row" role="status">
+  {{ icon("lock") }}
+  <span>Wartet auf Freischaltung durch Dozenten.</span>
+</div>
+{% endif %}
+
+{% if error %}
+<div class="opc-banner danger ds-row" role="alert">
+  {{ icon("alert") }}
+  <span>{{ error }}</span>
+</div>
+{% endif %}
+
+{% if result %}
+<section class="ds-grid" aria-label="Laufmetriken 1A">
+  <article class="ds-card">
+    <small>MCP-Tool-Calls</small>
+    <p class="ds-metric">{{ result.tool_calls_log|length }}</p>
+    <small>In {{ result.iterations }} Iteration(en)</small>
+  </article>
+  <article class="ds-card">
+    <small>Token-Verbrauch</small>
+    <p class="ds-metric">{{ result.token_usage.total_tokens }}</p>
+    <small>Prompt: {{ result.token_usage.prompt_tokens }} · Completion: {{ result.token_usage.completion_tokens }}</small>
+  </article>
+  <article class="ds-card">
+    <small>Laufzeit</small>
+    <p class="ds-metric">{{ "%.2f"|format(result.duration_sec) }} s</p>
+    <small>Modell: {{ result.model }}</small>
+  </article>
+</section>
+
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <h2>Live-Protokoll der MCP-Tool-Calls</h2>
+  </div>
+  {% if result.tool_calls_log %}
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <thead>
+        <tr>
+          <th scope="col">Iter.</th>
+          <th scope="col">Tool</th>
+          <th scope="col">Status</th>
+          <th scope="col">Vorschau / Fehler</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for entry in result.tool_calls_log %}
+        <tr>
+          <td>{{ entry.iteration }}</td>
+          <td><code class="opc-code">{{ entry.tool_name }}</code></td>
+          <td>
+            <span class="ds-status {% if entry.error %}danger{% else %}success{% endif %}">
+              {{ icon("alert" if entry.error else "check") }}
+              <span>{{ "Blockiert / Fehler" if entry.error else "OK" }}</span>
+            </span>
+          </td>
+          <td>{{ entry.error or entry.result_preview }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Keine Tool-Calls protokolliert.</p>
+  {% endif %}
+</section>
+
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <h2>Freitext-Antwort</h2>
+  </div>
+  <pre class="opc-pre">{{ result.raw_text }}</pre>
+</section>
+{% else %}
+<section class="ds-card">
+  <p class="muted">Noch kein Lauf vorhanden. Klicken Sie auf „Agent 1A starten“, um den autonomen MCP-Agenten auszuführen.</p>
+</section>
+{% endif %}
+{% endblock %}

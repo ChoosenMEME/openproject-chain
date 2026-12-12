@@ -1,0 +1,86 @@
+{% extends "client/layout.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Aufgabe 2A · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Aufgabe 2A – Lineare 7-stufige Projektplanung</h1>
+    <p>Strikt lineare LCEL-Kette ohne Korrekturschleife. Invalide Pläne brechen kontrolliert mit detailliertem Bericht ab.</p>
+  </div>
+  {% if is_unlocked %}
+  <form method="post" action="/tasks/2a/run">
+    <button type="submit" class="ds-btn ds-btn-primary">
+      {{ icon("play") }}
+      <span>Lineare Planung 2A starten</span>
+    </button>
+  </form>
+  {% endif %}
+</div>
+
+{% if not is_unlocked %}
+<div class="opc-banner warning ds-row" role="status">
+  {{ icon("lock") }}
+  <span>Wartet auf Freischaltung durch Dozenten.</span>
+</div>
+{% endif %}
+
+{% if error %}
+<div class="opc-banner danger ds-row" role="alert">
+  {{ icon("alert") }}
+  <span>{{ error }}</span>
+</div>
+{% endif %}
+
+{% if result %}
+{% set rep = result.validation_report %}
+<section class="ds-grid" aria-label="Planungsmetriken 2A">
+  <article class="ds-card">
+    <small>Durchführbarkeit</small>
+    <p class="ds-metric">{{ "Valide" if rep.is_valid else "Abgebrochen" }}</p>
+    <span class="ds-status {% if rep.is_valid %}success{% else %}danger{% endif %}">
+      {{ icon("check" if rep.is_valid else "alert") }}
+      <span>{{ rep.issues|length }} Regelverstoß/-stöße</span>
+    </span>
+  </article>
+  <article class="ds-card">
+    <small>Kritischer Pfad / Aufwand</small>
+    <p class="ds-metric">{{ "%.1f"|format(rep.critical_path_days) }} / {{ "%.1f"|format(rep.total_effort_days) }} AT</p>
+    <small>Maximal zulässig: 30,0 AT</small>
+  </article>
+  <article class="ds-card">
+    <small>Zeitlicher Puffer</small>
+    <p class="ds-metric">{{ "%.1f"|format(rep.buffer_days) }} AT</p>
+    <small>Frist: {{ rep.deadline_date.isoformat() }}</small>
+  </article>
+</section>
+
+<section class="ds-card ds-stack">
+  <h2>Durchlaufene Stufen (7/7)</h2>
+  <ol>
+    {% for stage in result.stage_history %}
+    <li><code class="opc-code">{{ stage }}</code></li>
+    {% endfor %}
+  </ol>
+  <p><strong>Gewählte Methode:</strong> {{ result.selected_method.method_name }}</p>
+  <p><strong>Angepasste Forschungsfrage:</strong> {{ result.adjusted_research_question.research_question }}</p>
+</section>
+
+{% if rep.issues %}
+<section class="ds-card ds-stack">
+  <h2>Deterministische Validierungsfehler</h2>
+  {% for issue in rep.issues %}
+  <div class="opc-banner danger ds-row">
+    {{ icon("alert") }}
+    <span><strong>[{{ issue.code }}]</strong> {{ issue.message }}</span>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+{% else %}
+<section class="ds-card">
+  <p class="muted">Noch kein 2A-Lauf vorhanden. Klicken Sie auf „Lineare Planung 2A starten“.</p>
+</section>
+{% endif %}
+{% endblock %}

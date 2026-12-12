@@ -1,15 +1,949 @@
-"""FastAPI application stub for the local participant client web UI."""
+"""FastAPI client web application: self-registration, offline cache, SSE, HITL, and Time Travel."""
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+import json
+from collections.abc import AsyncIterator
+from contextlib import suppress
+from typing import Any, Protocol, cast
+
+import httpx
+from fastapi import FastAPI, Form, Request, Response, status
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sse_starlette.sse import EventSourceResponse
 
 from openproject_chain import __version__
+from openproject_chain.client_web.session_store import (
+    ClientSessionStore,
+    WorkshopServerClient,
+    WorkshopServerError,
+    resolve_client_state,
+)
+from openproject_chain.clients.openproject_mcp import OpenProjectMCPClient
+from openproject_chain.config import ClientSettings, get_client_settings
+from openproject_chain.domain.plan_validator import validate_project_plan
+from openproject_chain.schemas.api import (
+    TASK_IDS,
+    ClientBootstrapResponse,
+    ClientRunReportRequest,
+    ClientSessionResponse,
+    RunStatus,
+    TaskId,
+)
+from openproject_chain.schemas.feedback import ProjectContext
+from openproject_chain.schemas.planning import ProjectPlan
+from openproject_chain.ui.templating import get_templates, mount_ui_static
+from openproject_chain.workflows.artifacts import load_latest_artifact
+from openproject_chain.workflows.task1a_mcp_agent import Task1AResult, run_task1a
+from openproject_chain.workflows.task1b_feedback_chain import (
+    Task1BResult,
+    Task1Comparison,
+    compare_task1a_task1b,
+    run_task1b,
+)
+from openproject_chain.workflows.task2a_linear_planning import (
+    PlanValidationError,
+    Task2AResult,
+    run_task2a,
+)
+from openproject_chain.workflows.task2b_langgraph import (
+    ExecutionMode,
+    PlanningRunSnapshot,
+    resume_planning_run,
+    start_planning_run,
+)
+from openproject_chain.workflows.task2c_time_travel import (
+    CheckpointSummary,
+    EightCriteriaComparison,
+    ForkResult,
+    ReplayComparison,
+    compare_plans_eight_criteria,
+    fork_with_alternative_method,
+    list_checkpoints,
+    replay_from_checkpoint,
+)
 
-app = FastAPI(title="OpenProject-Chain Client", version=__version__)
+
+class ClientWorkflowRunner(Protocol):
+    """Protocol abstracting local workflow execution for clean testing."""
+
+    async def run_1a(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+    ) -> Task1AResult:
+        """Execute Task 1A."""
+
+    async def run_1b(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+    ) -> Task1BResult:
+        """Execute Task 1B."""
+
+    async def run_2a(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+    ) -> Task2AResult:
+        """Execute Task 2A."""
+
+    async def start_2b(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+        execution_mode: ExecutionMode,
+    ) -> PlanningRunSnapshot:
+        """Start Task 2B."""
+
+    async def resume_2b(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+        decision: dict[str, Any],
+    ) -> PlanningRunSnapshot:
+        """Resume Task 2B/2C."""
+
+    async def history_2c(
+        self,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+    ) -> list[CheckpointSummary]:
+        """List checkpoints."""
+
+    async def replay_2c(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+        checkpoint_id: str,
+    ) -> ReplayComparison:
+        """Replay from checkpoint."""
+
+    async def fork_2c(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+        new_method: str,
+    ) -> ForkResult:
+        """Fork with alternative method."""
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    """Return service health status."""
-    return {"status": "ok", "service": "client", "version": __version__}
+class DefaultClientWorkflowRunner:
+    """Live workflow runner executing Tasks 1A-2C against OpenProject 18 & LLM."""
+
+    @staticmethod
+    def _mcp(bootstrap: ClientBootstrapResponse) -> OpenProjectMCPClient:
+        op = bootstrap.openproject
+        return OpenProjectMCPClient(
+            mcp_url=op.mcp_url,
+            api_key=op.api_key,
+            assigned_project_id=op.project_id,
+            transport=op.mcp_transport,
+        )
+
+    async def run_1a(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+    ) -> Task1AResult:
+        return await run_task1a(self._mcp(bootstrap), bootstrap.openproject.project_id, settings)
+
+    async def run_1b(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+    ) -> Task1BResult:
+        budget = bootstrap.scenario.remaining_workdays * bootstrap.scenario.hours_per_workday
+        return await run_task1b(
+            self._mcp(bootstrap),
+            bootstrap.openproject.project_id,
+            settings,
+            remaining_budget_hours=budget,
+        )
+
+    async def run_2a(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+    ) -> Task2AResult:
+        return await run_task2a(
+            self._mcp(bootstrap),
+            bootstrap.openproject.project_id,
+            settings,
+            current_date=bootstrap.scenario.current_date,
+            remaining_workdays=bootstrap.scenario.remaining_workdays,
+        )
+
+    async def start_2b(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+        execution_mode: ExecutionMode,
+    ) -> PlanningRunSnapshot:
+        return await start_planning_run(
+            self._mcp(bootstrap),
+            bootstrap.openproject.project_id,
+            settings,
+            thread_id=thread_id,
+            execution_mode=execution_mode,
+            current_date=bootstrap.scenario.current_date,
+            remaining_workdays=bootstrap.scenario.remaining_workdays,
+            hours_per_workday=bootstrap.scenario.hours_per_workday,
+            max_revisions=bootstrap.scenario.max_revisions,
+        )
+
+    async def resume_2b(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+        decision: dict[str, Any],
+    ) -> PlanningRunSnapshot:
+        return await resume_planning_run(
+            self._mcp(bootstrap),
+            settings,
+            thread_id=thread_id,
+            decision=decision,
+        )
+
+    async def history_2c(
+        self,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+    ) -> list[CheckpointSummary]:
+        return await list_checkpoints(
+            settings.checkpoints_db_path,
+            thread_id,
+            client_settings=settings,
+        )
+
+    async def replay_2c(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+        checkpoint_id: str,
+    ) -> ReplayComparison:
+        return await replay_from_checkpoint(
+            settings.checkpoints_db_path,
+            thread_id,
+            checkpoint_id,
+            settings,
+            mcp_client=self._mcp(bootstrap),
+        )
+
+    async def fork_2c(
+        self,
+        bootstrap: ClientBootstrapResponse,
+        settings: ClientSettings,
+        *,
+        thread_id: str,
+        new_method: str,
+    ) -> ForkResult:
+        return await fork_with_alternative_method(
+            settings.checkpoints_db_path,
+            thread_id,
+            new_method,
+            settings,
+            mcp_client=self._mcp(bootstrap),
+        )
+
+
+def _load_latest_1a(settings: ClientSettings) -> Task1AResult | None:
+    path = load_latest_artifact(settings.runs_dir, "task1a")
+    if path is None or not path.is_file():
+        return None
+    return Task1AResult.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def _load_latest_1b(settings: ClientSettings) -> Task1BResult | None:
+    path = load_latest_artifact(settings.runs_dir, "task1b")
+    if path is None or not path.is_file():
+        return None
+    return Task1BResult.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def _load_latest_2a(settings: ClientSettings) -> Task2AResult | None:
+    path = load_latest_artifact(settings.runs_dir, "task2a")
+    if path is None or not path.is_file():
+        return None
+    return Task2AResult.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def create_client_app(
+    settings: ClientSettings | None = None,
+    *,
+    server_client: WorkshopServerClient | None = None,
+    workflow_runner: ClientWorkflowRunner | None = None,
+) -> FastAPI:
+    """Create and configure the local participant client FastAPI application."""
+    cfg = settings or get_client_settings()
+    store = ClientSessionStore(cfg)
+    srv = server_client or WorkshopServerClient(cfg.workshop_server_url)
+    runner: ClientWorkflowRunner = workflow_runner or DefaultClientWorkflowRunner()
+    templates = get_templates()
+
+    fastapi_app = FastAPI(title="OpenProject-Chain Client", version=__version__)
+    fastapi_app.state.settings = cfg
+    fastapi_app.state.store = store
+    fastapi_app.state.server_client = srv
+    fastapi_app.state.workflow_runner = runner
+    fastapi_app.state.latest_snapshots = {}
+    fastapi_app.state.latest_replay = None
+    fastapi_app.state.latest_comparison = None
+    mount_ui_static(fastapi_app)
+
+    async def _report_best_effort(
+        session: ClientSessionResponse,
+        report: ClientRunReportRequest,
+    ) -> None:
+        with suppress(WorkshopServerError, httpx.HTTPError):
+            await srv.report_run(session.session_token, report)
+
+    def _base_ctx(
+        bootstrap: ClientBootstrapResponse,
+        is_offline: bool,
+        active_page: str,
+    ) -> dict[str, Any]:
+        return {
+            "bootstrap": bootstrap,
+            "is_offline": is_offline,
+            "active_page": active_page,
+            "task_ids": TASK_IDS,
+        }
+
+    @fastapi_app.get("/health")
+    def health() -> dict[str, str]:
+        """Return service health status."""
+        return {"status": "ok", "service": "client", "version": __version__}
+
+    @fastapi_app.get("/", response_class=HTMLResponse)
+    async def root_page(request: Request) -> Response:
+        session, bootstrap, _offline = await resolve_client_state(store, srv)
+        if session is not None and bootstrap is not None:
+            return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+        return templates.TemplateResponse(
+            request,
+            "client/register.html",
+            {"error": None, "display_name": ""},
+        )
+
+    @fastapi_app.post("/register", response_class=HTMLResponse)
+    async def register_submit(
+        request: Request,
+        display_name: str = Form(...),
+    ) -> Response:
+        cleaned = display_name.strip()
+        try:
+            session = await srv.register(cleaned)
+        except Exception as exc:
+            return templates.TemplateResponse(
+                request,
+                "client/register.html",
+                {"error": str(exc), "display_name": cleaned},
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        store.save_session(session)
+        store.save_state_cache(
+            ClientBootstrapResponse(
+                participant_id=session.participant_id,
+                display_name=session.display_name,
+                openproject=session.openproject,
+                scenario=session.scenario,
+                unlocked_tasks=session.unlocked_tasks,
+            )
+        )
+        return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+
+    @fastapi_app.post("/reconnect", response_class=HTMLResponse)
+    async def reconnect_submit(
+        request: Request,
+        display_name: str = Form(...),
+        reconnect_code: str = Form(...),
+    ) -> Response:
+        cleaned = display_name.strip()
+        try:
+            session = await srv.reconnect(cleaned, reconnect_code.strip())
+        except Exception as exc:
+            return templates.TemplateResponse(
+                request,
+                "client/register.html",
+                {"error": str(exc), "display_name": cleaned},
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        store.save_session(session)
+        store.save_state_cache(
+            ClientBootstrapResponse(
+                participant_id=session.participant_id,
+                display_name=session.display_name,
+                openproject=session.openproject,
+                scenario=session.scenario,
+                unlocked_tasks=session.unlocked_tasks,
+            )
+        )
+        return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+
+    @fastapi_app.get("/events/stream")
+    async def events_proxy(request: Request) -> EventSourceResponse:
+        session = store.load_session()
+
+        async def _stream() -> AsyncIterator[dict[str, str]]:
+            if session is None:
+                return
+            try:
+                async with (
+                    httpx.AsyncClient(
+                        base_url=srv.base_url,
+                        timeout=None,
+                        transport=srv._transport,
+                    ) as client,
+                    client.stream(
+                        "GET",
+                        "/api/v1/client/events",
+                        headers={"Authorization": f"Bearer {session.session_token}"},
+                    ) as resp,
+                ):
+                    event_name = "message"
+                    async for line in resp.aiter_lines():
+                        if await request.is_disconnected():
+                            break
+                        if line.startswith("event:"):
+                            event_name = line.removeprefix("event:").strip()
+                        elif line.startswith("data:"):
+                            data_str = line.removeprefix("data:").strip()
+                            with suppress(ValueError, KeyError):
+                                parsed = json.loads(data_str)
+                                if isinstance(parsed, dict) and isinstance(
+                                    parsed.get("unlocked_tasks"), list
+                                ):
+                                    store.update_cached_unlocked_tasks(
+                                        [
+                                            cast(TaskId, t)
+                                            for t in parsed["unlocked_tasks"]
+                                            if t in TASK_IDS
+                                        ]
+                                    )
+                            yield {"event": event_name, "data": data_str}
+            except httpx.HTTPError:
+                return
+
+        return EventSourceResponse(_stream(), ping=15)
+
+    @fastapi_app.get("/dashboard", response_class=HTMLResponse)
+    async def dashboard_page(request: Request) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        return templates.TemplateResponse(
+            request,
+            "client/dashboard.html",
+            _base_ctx(bootstrap, is_offline, "dashboard"),
+        )
+
+    @fastapi_app.get("/tasks/1a", response_class=HTMLResponse)
+    async def task1a_page(request: Request, error: str | None = None) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        return templates.TemplateResponse(
+            request,
+            "client/task1a.html",
+            {
+                **_base_ctx(bootstrap, is_offline, "1A"),
+                "is_unlocked": "1A" in bootstrap.unlocked_tasks,
+                "result": _load_latest_1a(cfg),
+                "error": error,
+            },
+        )
+
+    @fastapi_app.post("/tasks/1a/run", response_class=HTMLResponse)
+    async def task1a_run(request: Request) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if "1A" not in bootstrap.unlocked_tasks:
+            return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 1A gesperrt.")
+        await _report_best_effort(session, ClientRunReportRequest(task_id="1A", status="running"))
+        try:
+            result = await runner.run_1a(bootstrap, cfg)
+            await _report_best_effort(
+                session,
+                ClientRunReportRequest(
+                    task_id="1A",
+                    status="completed",
+                    duration_sec=result.duration_sec,
+                ),
+            )
+            return templates.TemplateResponse(
+                request,
+                "client/task1a.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "1A"),
+                    "is_unlocked": True,
+                    "result": result,
+                    "error": None,
+                },
+            )
+        except Exception as exc:
+            await _report_best_effort(
+                session,
+                ClientRunReportRequest(task_id="1A", status="aborted", summary=str(exc)),
+            )
+            return templates.TemplateResponse(
+                request,
+                "client/task1a.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "1A"),
+                    "is_unlocked": True,
+                    "result": _load_latest_1a(cfg),
+                    "error": str(exc),
+                },
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @fastapi_app.get("/tasks/1b", response_class=HTMLResponse)
+    async def task1b_page(request: Request, error: str | None = None) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        res_1a = _load_latest_1a(cfg)
+        res_1b = _load_latest_1b(cfg)
+        comparison: Task1Comparison | None = (
+            compare_task1a_task1b(res_1a, res_1b) if (res_1a and res_1b) else None
+        )
+        return templates.TemplateResponse(
+            request,
+            "client/task1b.html",
+            {
+                **_base_ctx(bootstrap, is_offline, "1B"),
+                "is_unlocked": "1B" in bootstrap.unlocked_tasks,
+                "result": res_1b,
+                "comparison": comparison,
+                "error": error,
+            },
+        )
+
+    @fastapi_app.post("/tasks/1b/run", response_class=HTMLResponse)
+    async def task1b_run(request: Request) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if "1B" not in bootstrap.unlocked_tasks:
+            return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 1B gesperrt.")
+        await _report_best_effort(session, ClientRunReportRequest(task_id="1B", status="running"))
+        try:
+            result = await runner.run_1b(bootstrap, cfg)
+            await _report_best_effort(
+                session,
+                ClientRunReportRequest(
+                    task_id="1B",
+                    status="completed" if result.validation_report.is_valid else "validation_error",
+                    is_valid=result.validation_report.is_valid,
+                    duration_sec=result.duration_sec,
+                ),
+            )
+            res_1a = _load_latest_1a(cfg)
+            comparison = compare_task1a_task1b(res_1a, result) if res_1a else None
+            return templates.TemplateResponse(
+                request,
+                "client/task1b.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "1B"),
+                    "is_unlocked": True,
+                    "result": result,
+                    "comparison": comparison,
+                    "error": None,
+                },
+            )
+        except Exception as exc:
+            await _report_best_effort(
+                session,
+                ClientRunReportRequest(task_id="1B", status="aborted", summary=str(exc)),
+            )
+            return templates.TemplateResponse(
+                request,
+                "client/task1b.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "1B"),
+                    "is_unlocked": True,
+                    "result": _load_latest_1b(cfg),
+                    "comparison": None,
+                    "error": str(exc),
+                },
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @fastapi_app.get("/tasks/2a", response_class=HTMLResponse)
+    async def task2a_page(request: Request) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        return templates.TemplateResponse(
+            request,
+            "client/task2a.html",
+            {
+                **_base_ctx(bootstrap, is_offline, "2A"),
+                "is_unlocked": "2A" in bootstrap.unlocked_tasks,
+                "result": _load_latest_2a(cfg),
+                "error": None,
+            },
+        )
+
+    @fastapi_app.post("/tasks/2a/run", response_class=HTMLResponse)
+    async def task2a_run(request: Request) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if "2A" not in bootstrap.unlocked_tasks:
+            return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2A gesperrt.")
+        await _report_best_effort(session, ClientRunReportRequest(task_id="2A", status="running"))
+        try:
+            result = await runner.run_2a(bootstrap, cfg)
+            await _report_best_effort(
+                session,
+                ClientRunReportRequest(
+                    task_id="2A",
+                    status="completed",
+                    is_valid=True,
+                    selected_method=result.selected_method.method_name,
+                    total_effort_days=result.validation_report.total_effort_days,
+                    buffer_days=result.validation_report.buffer_days,
+                    duration_sec=result.duration_sec,
+                ),
+            )
+            return templates.TemplateResponse(
+                request,
+                "client/task2a.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "2A"),
+                    "is_unlocked": True,
+                    "result": result,
+                    "error": None,
+                },
+            )
+        except PlanValidationError as exc:
+            await _report_best_effort(
+                session,
+                ClientRunReportRequest(
+                    task_id="2A",
+                    status="validation_error",
+                    is_valid=False,
+                    selected_method=exc.result.selected_method.method_name,
+                    total_effort_days=exc.validation_report.total_effort_days,
+                    buffer_days=exc.validation_report.buffer_days,
+                    duration_sec=exc.result.duration_sec,
+                ),
+            )
+            return templates.TemplateResponse(
+                request,
+                "client/task2a.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "2A"),
+                    "is_unlocked": True,
+                    "result": exc.result,
+                    "error": str(exc),
+                },
+            )
+        except Exception as exc:
+            return templates.TemplateResponse(
+                request,
+                "client/task2a.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "2A"),
+                    "is_unlocked": True,
+                    "result": _load_latest_2a(cfg),
+                    "error": str(exc),
+                },
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    def _report_from_snapshot(
+        task_id: TaskId,
+        snap: PlanningRunSnapshot,
+    ) -> ClientRunReportRequest:
+        st = snap.state
+        rep = st.get("validation_report") or {}
+        method = (st.get("selected_method") or {}).get("method_name")
+        run_status: RunStatus = "waiting_hitl" if snap.status == "interrupted" else "completed"
+        if snap.status == "completed" and st.get("approval_status") in {"abort", "reject"}:
+            run_status = "aborted"
+        return ClientRunReportRequest(
+            task_id=task_id,
+            status=run_status,
+            is_valid=rep.get("is_valid"),
+            selected_method=method,
+            total_effort_days=rep.get("total_effort_days"),
+            buffer_days=rep.get("buffer_days"),
+            revision_count=st.get("revision_count"),
+        )
+
+    @fastapi_app.get("/tasks/2b", response_class=HTMLResponse)
+    async def task2b_page(request: Request, thread_id: str = "run-2b") -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        snap = fastapi_app.state.latest_snapshots.get(thread_id)
+        return templates.TemplateResponse(
+            request,
+            "client/task2b.html",
+            {
+                **_base_ctx(bootstrap, is_offline, "2B"),
+                "is_unlocked": "2B" in bootstrap.unlocked_tasks,
+                "thread_id": thread_id,
+                "snapshot": snap,
+                "error": None,
+            },
+        )
+
+    @fastapi_app.post("/tasks/2b/start", response_class=HTMLResponse)
+    async def task2b_start(
+        request: Request,
+        thread_id: str = Form("run-2b"),
+        execution_mode: ExecutionMode = Form("dry_run"),  # noqa: B008
+    ) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if "2B" not in bootstrap.unlocked_tasks:
+            return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2B gesperrt.")
+        await _report_best_effort(session, ClientRunReportRequest(task_id="2B", status="running"))
+        try:
+            snap = await runner.start_2b(
+                bootstrap,
+                cfg,
+                thread_id=thread_id.strip(),
+                execution_mode=execution_mode,
+            )
+            fastapi_app.state.latest_snapshots[thread_id.strip()] = snap
+            await _report_best_effort(session, _report_from_snapshot("2B", snap))
+            return templates.TemplateResponse(
+                request,
+                "client/task2b.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "2B"),
+                    "is_unlocked": True,
+                    "thread_id": thread_id.strip(),
+                    "snapshot": snap,
+                    "error": None,
+                },
+            )
+        except Exception as exc:
+            return templates.TemplateResponse(
+                request,
+                "client/task2b.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "2B"),
+                    "is_unlocked": True,
+                    "thread_id": thread_id.strip(),
+                    "snapshot": None,
+                    "error": str(exc),
+                },
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @fastapi_app.post("/tasks/2b/resume", response_class=HTMLResponse)
+    async def task2b_resume(
+        request: Request,
+        thread_id: str = Form(...),
+        action: str = Form(...),
+        feedback: str = Form(""),
+        forced_method: str = Form(""),
+    ) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if "2B" not in bootstrap.unlocked_tasks:
+            return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2B gesperrt.")
+        decision: dict[str, Any] = {"action": action, "feedback": feedback}
+        if forced_method.strip():
+            decision["forced_method"] = forced_method.strip()
+        try:
+            snap = await runner.resume_2b(bootstrap, cfg, thread_id=thread_id, decision=decision)
+            fastapi_app.state.latest_snapshots[thread_id] = snap
+            await _report_best_effort(session, _report_from_snapshot("2B", snap))
+            return templates.TemplateResponse(
+                request,
+                "client/task2b.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "2B"),
+                    "is_unlocked": True,
+                    "thread_id": thread_id,
+                    "snapshot": snap,
+                    "error": None,
+                },
+            )
+        except Exception as exc:
+            return templates.TemplateResponse(
+                request,
+                "client/task2b.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "2B"),
+                    "is_unlocked": True,
+                    "thread_id": thread_id,
+                    "snapshot": fastapi_app.state.latest_snapshots.get(thread_id),
+                    "error": str(exc),
+                },
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+    @fastapi_app.get("/tasks/2c", response_class=HTMLResponse)
+    async def task2c_page(request: Request, thread_id: str = "run-2b") -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        checkpoints = await runner.history_2c(cfg, thread_id=thread_id)
+        return templates.TemplateResponse(
+            request,
+            "client/task2c.html",
+            {
+                **_base_ctx(bootstrap, is_offline, "2C"),
+                "is_unlocked": "2C" in bootstrap.unlocked_tasks,
+                "thread_id": thread_id,
+                "checkpoints": checkpoints,
+                "replay_result": fastapi_app.state.latest_replay,
+                "comparison": fastapi_app.state.latest_comparison,
+                "info_message": None,
+                "error": None,
+            },
+        )
+
+    @fastapi_app.post("/tasks/2c/resume", response_class=HTMLResponse)
+    async def task2c_resume(request: Request, thread_id: str = Form("run-2b")) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if "2C" not in bootstrap.unlocked_tasks:
+            return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2C gesperrt.")
+        snap = await runner.resume_2b(
+            bootstrap, cfg, thread_id=thread_id, decision={"action": "approve"}
+        )
+        fastapi_app.state.latest_snapshots[thread_id] = snap
+        await _report_best_effort(session, _report_from_snapshot("2C", snap))
+        checkpoints = await runner.history_2c(cfg, thread_id=thread_id)
+        return templates.TemplateResponse(
+            request,
+            "client/task2c.html",
+            {
+                **_base_ctx(bootstrap, is_offline, "2C"),
+                "is_unlocked": True,
+                "thread_id": thread_id,
+                "checkpoints": checkpoints,
+                "replay_result": fastapi_app.state.latest_replay,
+                "comparison": fastapi_app.state.latest_comparison,
+                "info_message": f"Thread '{thread_id}' fortgesetzt (Status: {snap.status}).",
+                "error": None,
+            },
+        )
+
+    @fastapi_app.post("/tasks/2c/replay", response_class=HTMLResponse)
+    async def task2c_replay(
+        request: Request,
+        thread_id: str = Form(...),
+        checkpoint_id: str = Form(...),
+    ) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if "2C" not in bootstrap.unlocked_tasks:
+            return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2C gesperrt.")
+        replay_res = await runner.replay_2c(
+            bootstrap, cfg, thread_id=thread_id, checkpoint_id=checkpoint_id
+        )
+        fastapi_app.state.latest_replay = replay_res
+        checkpoints = await runner.history_2c(cfg, thread_id=thread_id)
+        return templates.TemplateResponse(
+            request,
+            "client/task2c.html",
+            {
+                **_base_ctx(bootstrap, is_offline, "2C"),
+                "is_unlocked": True,
+                "thread_id": thread_id,
+                "checkpoints": checkpoints,
+                "replay_result": replay_res,
+                "comparison": fastapi_app.state.latest_comparison,
+                "info_message": "Dry-Run-Replay erfolgreich abgeschlossen.",
+                "error": None,
+            },
+        )
+
+    @fastapi_app.post("/tasks/2c/fork", response_class=HTMLResponse)
+    async def task2c_fork(
+        request: Request,
+        thread_id: str = Form(...),
+        new_method: str = Form(...),
+    ) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if "2C" not in bootstrap.unlocked_tasks:
+            return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2C gesperrt.")
+
+        orig_snap: PlanningRunSnapshot | None = fastapi_app.state.latest_snapshots.get(thread_id)
+        fork_res = await runner.fork_2c(
+            bootstrap, cfg, thread_id=thread_id, new_method=new_method.strip()
+        )
+        comparison: EightCriteriaComparison | None = None
+        if orig_snap is not None and orig_snap.state.get("current_plan"):
+            ctx = ProjectContext.model_validate(
+                orig_snap.state.get("project_context")
+                or {"project_id": bootstrap.openproject.project_id}
+            )
+            plan_a = ProjectPlan.model_validate(orig_snap.state["current_plan"])
+            plan_b = ProjectPlan.model_validate(fork_res.snapshot.state["current_plan"])
+            report_a = validate_project_plan(
+                plan_a,
+                ctx,
+                current_date=bootstrap.scenario.current_date,
+                remaining_workdays=bootstrap.scenario.remaining_workdays,
+            )
+            report_b = validate_project_plan(
+                plan_b,
+                ctx,
+                current_date=bootstrap.scenario.current_date,
+                remaining_workdays=bootstrap.scenario.remaining_workdays,
+            )
+            comparison = compare_plans_eight_criteria(
+                plan_a,
+                report_a,
+                plan_b,
+                report_b,
+                plan_a_label="Original",
+                plan_b_label=f"Fork ({fork_res.forced_method})",
+                client_settings=cfg if cfg.llm_api_key.strip() else None,
+            )
+            fastapi_app.state.latest_comparison = comparison
+
+        checkpoints = await runner.history_2c(cfg, thread_id=thread_id)
+        return templates.TemplateResponse(
+            request,
+            "client/task2c.html",
+            {
+                **_base_ctx(bootstrap, is_offline, "2C"),
+                "is_unlocked": True,
+                "thread_id": thread_id,
+                "checkpoints": checkpoints,
+                "replay_result": fastapi_app.state.latest_replay,
+                "comparison": comparison or fastapi_app.state.latest_comparison,
+                "info_message": f"Fork mit Methode '{fork_res.forced_method}' erstellt (dry_run).",
+                "error": None,
+            },
+        )
+
+    return fastapi_app
+
+
+app = create_client_app()

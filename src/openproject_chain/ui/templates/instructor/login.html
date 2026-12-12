@@ -1,0 +1,37 @@
+{% extends "auth_base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Dozenten-Anmeldung · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<section class="ds-card opc-auth-card ds-stack">
+  <div>
+    <h1>Dozenten-Anmeldung</h1>
+    <p class="muted">Melden Sie sich an, um Aufgaben freizuschalten, Projekte zu steuern und den Live-Fortschritt zu verfolgen.</p>
+  </div>
+
+  {% if error %}
+  <div class="opc-banner danger ds-row" role="alert">
+    {{ icon("alert") }}
+    <span>{{ error }}</span>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/instructor/login" class="ds-stack">
+    <div class="ds-field">
+      <label for="username">Benutzername</label>
+      <input id="username" name="username" type="text" class="ds-input" value="{{ username or '' }}" autocomplete="username" required>
+    </div>
+
+    <div class="ds-field">
+      <label for="password">Passwort</label>
+      <input id="password" name="password" type="password" class="ds-input" autocomplete="current-password" required>
+    </div>
+
+    <button type="submit" class="ds-btn ds-btn-primary">
+      {{ icon("key") }}
+      <span>Anmelden</span>
+    </button>
+  </form>
+</section>
+{% endblock %}

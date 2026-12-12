@@ -1,0 +1,81 @@
+{% extends "client/layout.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Übersicht · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Willkommen, {{ bootstrap.display_name }}</h1>
+    <p>Zugewiesenes OpenProject-Projekt: <code class="opc-code">#{{ bootstrap.openproject.project_id }}</code> ({{ bootstrap.openproject.project_identifier }})</p>
+  </div>
+</div>
+
+{% if is_offline %}
+<div class="opc-banner warning ds-row" role="status">
+  {{ icon("alert") }}
+  <span>Der Workshop-Server ist aktuell nicht erreichbar. Es wird der zwischengespeicherte Freischaltungsstand angezeigt.</span>
+</div>
+{% endif %}
+
+<section class="ds-grid" aria-label="Szenario-Rahmendaten">
+  <article class="ds-card">
+    <small>Freigeschaltete Aufgaben</small>
+    <p class="ds-metric">{{ bootstrap.unlocked_tasks|length }} / 5</p>
+    <small>Freischaltung erfolgt live durch den Dozenten</small>
+  </article>
+  <article class="ds-card">
+    <small>Verbleibende Arbeitstage</small>
+    <p class="ds-metric">{{ bootstrap.scenario.remaining_workdays }} AT</p>
+    <small>Ab {{ bootstrap.scenario.current_date.isoformat() }} (8,0 h/AT)</small>
+  </article>
+  <article class="ds-card">
+    <small>Feste Abgabefrist</small>
+    <p class="ds-metric">{{ bootstrap.scenario.deadline_date.isoformat() }}</p>
+    <small>Max. {{ bootstrap.scenario.max_revisions }} Auto-Revisionen in 2B</small>
+  </article>
+</section>
+
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <h2>Aufgabenübersicht</h2>
+  </div>
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <thead>
+        <tr>
+          <th scope="col">Stufe</th>
+          <th scope="col">Aufgabe</th>
+          <th scope="col">Status</th>
+          <th scope="col">Aktion</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tid in task_ids %}
+        {% set unlocked = tid in bootstrap.unlocked_tasks %}
+        <tr>
+          <td><strong>{{ tid }}</strong></td>
+          <td>{{ TASK_LABELS[tid] }}</td>
+          <td>
+            <span class="ds-status {% if unlocked %}progress{% endif %}">
+              {{ icon("unlock" if unlocked else "lock") }}
+              <span>{{ "Freigeschaltet" if unlocked else "Wartet auf Freischaltung durch Dozenten" }}</span>
+            </span>
+          </td>
+          <td>
+            {% if unlocked %}
+            <a href="{{ TASK_PATHS[tid] }}" class="ds-btn ds-btn-primary">
+              {{ icon("play") }}
+              <span>Öffnen</span>
+            </a>
+            {% else %}
+            <button type="button" class="ds-btn" disabled>Gesperrt</button>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

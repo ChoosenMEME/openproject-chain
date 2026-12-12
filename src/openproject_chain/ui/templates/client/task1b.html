@@ -1,0 +1,137 @@
+{% extends "client/layout.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Aufgabe 1B · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Aufgabe 1B – Strukturierte Feedbackanalyse mit LangChain</h1>
+    <p>Deterministisches MCP + LCEL-Sequenz + Pydantic-Schema + fachliche Validierung sowie Vergleich mit 1A.</p>
+  </div>
+  {% if is_unlocked %}
+  <form method="post" action="/tasks/1b/run">
+    <button type="submit" class="ds-btn ds-btn-primary">
+      {{ icon("play") }}
+      <span>Feedbackanalyse 1B starten</span>
+    </button>
+  </form>
+  {% endif %}
+</div>
+
+{% if not is_unlocked %}
+<div class="opc-banner warning ds-row" role="status">
+  {{ icon("lock") }}
+  <span>Wartet auf Freischaltung durch Dozenten.</span>
+</div>
+{% endif %}
+
+{% if error %}
+<div class="opc-banner danger ds-row" role="alert">
+  {{ icon("alert") }}
+  <span>{{ error }}</span>
+</div>
+{% endif %}
+
+{% if result %}
+<section class="ds-grid" aria-label="Validierungskennzahlen 1B">
+  <article class="ds-card">
+    <small>Validierungsstatus</small>
+    <p class="ds-metric">{{ "Valide" if result.validation_report.is_valid else "Fehlerhaft" }}</p>
+    <span class="ds-status {% if result.validation_report.is_valid %}success{% else %}danger{% endif %}">
+      {{ icon("check" if result.validation_report.is_valid else "alert") }}
+      <span>{{ result.validation_report.issues|length }} Hinweis(e)</span>
+    </span>
+  </article>
+  <article class="ds-card">
+    <small>Änderungsvorschläge</small>
+    <p class="ds-metric">{{ result.analysis.proposals|length }}</p>
+    <small>Vorgeschlagener Zusatzaufwand: {{ "%.1f"|format(result.validation_report.total_proposed_effort_hours) }} h</small>
+  </article>
+  <article class="ds-card">
+    <small>Laufzeit</small>
+    <p class="ds-metric">{{ "%.2f"|format(result.duration_sec) }} s</p>
+    <small>Offener Ist-Aufwand: {{ "%.1f"|format(result.validation_report.current_open_effort_hours) }} h</small>
+  </article>
+</section>
+
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <h2>Strukturierte ChangeProposals</h2>
+  </div>
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <thead>
+        <tr>
+          <th scope="col">Aktion</th>
+          <th scope="col">Ziel-WP</th>
+          <th scope="col">Kommentar-ID</th>
+          <th scope="col">Priorität</th>
+          <th scope="col">Aufwand (h)</th>
+          <th scope="col">Beschreibung</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in result.analysis.proposals %}
+        <tr>
+          <td>
+            <span class="ds-status {% if p.action == 'create' %}progress{% elif p.action == 'update' %}warning{% endif %}">
+              <span>{{ p.action }}</span>
+            </span>
+          </td>
+          <td>{{ p.target_work_package_id or "Neu" }} · {{ p.target_work_package_title }}</td>
+          <td>#{{ p.source_comment_id }}</td>
+          <td>{{ p.priority }}</td>
+          <td style="font-variant-numeric: tabular-nums;">{{ "%.1f"|format(p.estimated_effort_hours) }}</td>
+          <td>{{ p.change_description }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if result.validation_report.issues %}
+<section class="ds-card ds-stack">
+  <h2>Domain-Validierungsbefunde</h2>
+  <div class="ds-stack">
+    {% for issue in result.validation_report.issues %}
+    <div class="opc-banner {{ 'danger' if issue.severity == 'error' else 'warning' }} ds-row">
+      {{ icon("alert") }}
+      <span><strong>[{{ issue.code }}]</strong> {{ issue.message }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if comparison %}
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <h2>Side-by-Side-Vergleich: Aufgabe 1A vs. 1B</h2>
+  </div>
+  <div class="ds-grid">
+    <article class="ds-card">
+      <small>Aufgabe 1A (Freitext)</small>
+      <p class="ds-metric">{{ comparison.task1a_tool_calls }} Calls</p>
+      <small>{{ comparison.task1a_raw_chars }} Zeichen · {{ comparison.task1a_total_tokens }} Tokens</small>
+    </article>
+    <article class="ds-card">
+      <small>Aufgabe 1B (LCEL + Pydantic)</small>
+      <p class="ds-metric">{{ comparison.task1b_proposal_count }} Proposals</p>
+      <small>Fehler: {{ comparison.task1b_error_count }} · Warnungen: {{ comparison.task1b_warning_count }}</small>
+    </article>
+    <article class="ds-card">
+      <small>Laufzeit-Vergleich</small>
+      <p class="ds-metric">{{ "%.2f"|format(comparison.task1a_duration_sec) }}s vs {{ "%.2f"|format(comparison.task1b_duration_sec) }}s</p>
+      <small>Deterministische Validierung in 1B</small>
+    </article>
+  </div>
+</section>
+{% endif %}
+{% else %}
+<section class="ds-card">
+  <p class="muted">Noch kein 1B-Lauf vorhanden. Starten Sie die Feedbackanalyse über den Button oben rechts.</p>
+</section>
+{% endif %}
+{% endblock %}

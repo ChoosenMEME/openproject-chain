@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block body_attrs %}data-sse-url="/events/stream"{% endblock %}
+
+{% block sidebar_nav %}
+<nav class="ds-nav" aria-label="Aufgaben-Navigation">
+  <span class="ds-nav-label">Arbeitsbereich</span>
+  <a href="/dashboard" {% if active_page == "dashboard" %}aria-current="page"{% endif %}>
+    {{ icon("home") }}
+    <span>Übersicht</span>
+  </a>
+
+  <span class="ds-nav-label" style="margin-top: var(--s3);">Aufgabenstufen</span>
+  {% for tid in task_ids %}
+    {% set is_unlocked = tid in bootstrap.unlocked_tasks %}
+    {% if is_unlocked %}
+    <a href="{{ TASK_PATHS[tid] }}" {% if active_page == tid %}aria-current="page"{% endif %}>
+      {{ icon("unlock") }}
+      <span>{{ TASK_LABELS[tid] }}</span>
+    </a>
+    {% else %}
+    <button type="button" class="opc-nav-locked" disabled title="Wartet auf Freischaltung durch Dozenten">
+      <span class="ds-row" style="gap: var(--s3);">
+        {{ icon("lock") }}
+        <span>{{ TASK_LABELS[tid] }}</span>
+      </span>
+      <span class="opc-nav-locked-hint">Wartet auf Freischaltung durch Dozenten</span>
+    </button>
+    {% endif %}
+  {% endfor %}
+</nav>
+{% endblock %}
+
+{% block sidebar_profile %}
+<span class="ds-avatar" aria-hidden="true">{{ bootstrap.display_name[:2]|upper }}</span>
+<div class="ds-stack" style="gap: 2px; min-width: 0;">
+  <strong>{{ bootstrap.display_name }}</strong>
+  <small>Projekt #{{ bootstrap.openproject.project_id }}</small>
+</div>
+{% endblock %}
+
+{% block header_context %}
+<div class="ds-row">
+  <strong>{{ bootstrap.openproject.project_name }}</strong>
+  {% if is_offline %}
+  <span class="ds-status warning">
+    {{ icon("alert") }}
+    <span>Offline-Cache aktiv</span>
+  </span>
+  {% else %}
+  <span class="ds-status success">
+    {{ icon("check") }}
+    <span>Verbunden</span>
+  </span>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block header_actions %}
+<a href="/dashboard" class="ds-btn">
+  {{ icon("refresh") }}
+  <span>Status prüfen</span>
+</a>
+{% endblock %}

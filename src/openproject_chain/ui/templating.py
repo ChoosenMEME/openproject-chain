@@ -1,0 +1,63 @@
+"""Shared Jinja2 templating, static mounting, and design-system status helpers."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from openproject_chain.schemas.api import TaskId
+
+UI_DIR = Path(__file__).resolve().parent
+STATIC_DIR = UI_DIR / "static"
+TEMPLATES_DIR = UI_DIR / "templates"
+
+TASK_LABELS: dict[TaskId, str] = {
+    "1A": "1A · MCP-Agent",
+    "1B": "1B · Feedbackanalyse",
+    "2A": "2A · Lineare Planung",
+    "2B": "2B · LangGraph & HITL",
+    "2C": "2C · Time Travel",
+}
+
+TASK_PATHS: dict[TaskId, str] = {
+    "1A": "/tasks/1a",
+    "1B": "/tasks/1b",
+    "2A": "/tasks/2a",
+    "2B": "/tasks/2b",
+    "2C": "/tasks/2c",
+}
+
+# Maps RunStatus -> (German label, .ds-status CSS variant, Outline SVG icon name)
+STATUS_META: dict[str, tuple[str, str, str]] = {
+    "locked": ("Gesperrt", "", "lock"),
+    "ready": ("Bereit", "progress", "unlock"),
+    "running": ("Läuft", "progress", "refresh"),
+    "validation_error": ("Validierungsfehler", "danger", "alert"),
+    "waiting_hitl": ("Wartet auf HITL", "warning", "alert"),
+    "completed": ("Abgeschlossen", "success", "check"),
+    "aborted": ("Abgebrochen", "danger", "x"),
+}
+
+
+def get_status_meta(status_value: str) -> tuple[str, str, str]:
+    """Return (label, css_variant, icon_name) for a RunStatus."""
+    return STATUS_META.get(status_value, (status_value, "", "alert"))
+
+
+def get_templates() -> Jinja2Templates:
+    """Create a configured Jinja2Templates instance for shared UI templates."""
+    templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
+    templates.env.globals["TASK_LABELS"] = TASK_LABELS
+    templates.env.globals["TASK_PATHS"] = TASK_PATHS
+    templates.env.globals["get_status_meta"] = get_status_meta
+    return templates
+
+
+def mount_ui_static(app: FastAPI) -> None:
+    """Mount design.css and app.js under /static if not already mounted."""
+    if any(getattr(route, "path", None) == "/static" for route in app.routes):
+        return
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

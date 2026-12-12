@@ -1,0 +1,185 @@
+{% extends "client/layout.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Aufgabe 2C · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Aufgabe 2C – Time-Travel-Explorer &amp; 8-Kriterien-Vergleich</h1>
+    <p>Inspektion der lokalen checkpoints.sqlite, Resume nach Neustart, Dry-Run-Replay und Methoden-Fork ohne Seiteneffekte.</p>
+  </div>
+</div>
+
+{% if not is_unlocked %}
+<div class="opc-banner warning ds-row" role="status">
+  {{ icon("lock") }}
+  <span>Wartet auf Freischaltung durch Dozenten.</span>
+</div>
+{% endif %}
+
+{% if error %}
+<div class="opc-banner danger ds-row" role="alert">
+  {{ icon("alert") }}
+  <span>{{ error }}</span>
+</div>
+{% endif %}
+
+{% if info_message %}
+<div class="opc-banner success ds-row" role="status">
+  {{ icon("check") }}
+  <span>{{ info_message }}</span>
+</div>
+{% endif %}
+
+{% if is_unlocked %}
+<section class="ds-card ds-stack">
+  <form method="get" action="/tasks/2c" class="ds-row">
+    <div class="ds-field" style="min-width: 240px;">
+      <label for="thread_id_select">Thread-ID laden</label>
+      <input id="thread_id_select" name="thread_id" type="text" class="ds-input" value="{{ thread_id }}" required>
+    </div>
+    <button type="submit" class="ds-btn" style="align-self: flex-end;">
+      {{ icon("history") }}
+      <span>Checkpoints laden</span>
+    </button>
+  </form>
+</section>
+{% endif %}
+
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <div>
+      <h2>Lokale Checkpoints (checkpoints.sqlite)</h2>
+      <small>Thread: <code class="opc-code">{{ thread_id }}</code></small>
+    </div>
+    {% if is_unlocked %}
+    <div class="ds-row">
+      <form method="post" action="/tasks/2c/resume">
+        <input type="hidden" name="thread_id" value="{{ thread_id }}">
+        <button type="submit" class="ds-btn ds-btn-primary">
+          {{ icon("play") }}
+          <span>Resume (Approve)</span>
+        </button>
+      </form>
+      <button type="button" class="ds-btn" data-open-dialog="fork-dialog">
+        {{ icon("git_branch") }}
+        <span>Fork mit neuer Methode</span>
+      </button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if checkpoints %}
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <thead>
+        <tr>
+          <th scope="col">Checkpoint-ID</th>
+          <th scope="col">Letzter Node</th>
+          <th scope="col">Rev.</th>
+          <th scope="col">Methode</th>
+          <th scope="col">Valid</th>
+          <th scope="col">Puffer (AT)</th>
+          <th scope="col">Modus</th>
+          <th scope="col">Aktion</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ck in checkpoints %}
+        <tr>
+          <td><code class="opc-code">{{ ck.checkpoint_id[:12] }}</code></td>
+          <td>{{ ck.last_node or "–" }}</td>
+          <td>{{ ck.revision_count }}</td>
+          <td>{{ ck.selected_method_name or "–" }}</td>
+          <td>{{ ck.is_valid if ck.is_valid is not none else "–" }}</td>
+          <td style="font-variant-numeric: tabular-nums;">{{ "%.1f"|format(ck.buffer_days) if ck.buffer_days is not none else "–" }}</td>
+          <td>{{ ck.execution_mode }}</td>
+          <td>
+            {% if is_unlocked %}
+            <form method="post" action="/tasks/2c/replay">
+              <input type="hidden" name="thread_id" value="{{ thread_id }}">
+              <input type="hidden" name="checkpoint_id" value="{{ ck.checkpoint_id }}">
+              <button type="submit" class="ds-btn">
+                {{ icon("refresh") }}
+                <span>Replay</span>
+              </button>
+            </form>
+            {% else %}
+            <span class="muted">Gesperrt</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Keine Checkpoints für Thread „{{ thread_id }}“ gefunden. Führen Sie zuerst Aufgabe 2B aus.</p>
+  {% endif %}
+</section>
+
+{% if replay_result %}
+<section class="ds-card ds-stack">
+  <h2>Replay-Ergebnis (erzwungener Dry-Run)</h2>
+  <p>
+    Original-Hash: <code class="opc-code">{{ replay_result.original_plan_hash[:12] }}</code> ·
+    Replay-Hash: <code class="opc-code">{{ replay_result.replayed_plan_hash[:12] }}</code> ·
+    Pläne identisch: <strong>{{ "Ja" if replay_result.plans_match else "Nein" }}</strong>
+  </p>
+</section>
+{% endif %}
+
+{% if comparison %}
+<section class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <h2>8-Kriterien-Vergleich ({{ comparison.plan_a_label }} vs. {{ comparison.plan_b_label }})</h2>
+  </div>
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <thead>
+        <tr>
+          <th scope="col">Kriterium</th>
+          <th scope="col">{{ comparison.plan_a_label }}</th>
+          <th scope="col">{{ comparison.plan_b_label }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in comparison.rows %}
+        <tr>
+          <td><strong>{{ row.criterion }}</strong></td>
+          <td>{{ row.plan_a }}</td>
+          <td>{{ row.plan_b }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="opc-banner success ds-row">
+    {{ icon("check") }}
+    <span><strong>Empfehlung:</strong> {{ comparison.recommendation }}</span>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block dialogs %}
+<dialog id="fork-dialog" class="ds-dialog" aria-labelledby="fork-dialog-title">
+  <form method="post" action="/tasks/2c/fork" class="ds-stack">
+    <h2 id="fork-dialog-title">Fork mit alternativer Forschungsmethode</h2>
+    <p class="muted">Erstellt einen neuen Dry-Run-Zweig vor der Methodenwahl. Original-Checkpoints bleiben unverändert.</p>
+    <input type="hidden" name="thread_id" value="{{ thread_id }}">
+    <div class="ds-field">
+      <label for="fork_method_input">Alternative Forschungsmethode</label>
+      <input id="fork_method_input" name="new_method" type="text" class="ds-input" placeholder="z. B. Quantitative Prozessdatenanalyse" required>
+    </div>
+    <div class="ds-row" style="justify-content: flex-end;">
+      <button type="button" class="ds-btn" data-close-dialog>Abbrechen</button>
+      <button type="submit" class="ds-btn ds-btn-primary">
+        {{ icon("git_branch") }}
+        <span>Fork ausführen</span>
+      </button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}

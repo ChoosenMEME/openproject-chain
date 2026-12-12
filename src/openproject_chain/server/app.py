@@ -48,6 +48,8 @@ from openproject_chain.server.security import (
     verify_password,
 )
 from openproject_chain.server.sse import SSEBroadcaster
+from openproject_chain.server.ui_routes import register_instructor_ui
+from openproject_chain.ui.templating import mount_ui_static
 
 
 class InstructorLoginRequest(BaseModel):
@@ -112,6 +114,8 @@ def create_server_app(
     fastapi_app.state.provisioner = prov
     fastapi_app.state.broadcaster = sse_bus
     fastapi_app.state.rate_limiter = limiter
+    mount_ui_static(fastapi_app)
+    register_instructor_ui(fastapi_app)
 
     def _enforce_rate_limit(request: Request, bucket: str) -> None:
         client_host = request.client.host if request.client else "unknown"

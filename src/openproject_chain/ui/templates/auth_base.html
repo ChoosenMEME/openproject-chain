@@ -1,0 +1,41 @@
+{% from "partials/icons.html" import icon %}
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}OpenProject-Chain{% endblock %}</title>
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("opc_theme") === "dark") {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch (_err) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/design.css">
+  <style>
+    .opc-auth-main {min-height: calc(100vh - var(--header)); display: grid; place-items: center; padding: var(--s6);}
+    .opc-auth-card {width: 100%; max-width: 480px;}
+    .opc-banner {padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);}
+    .opc-banner.danger {border-color: var(--danger); background: var(--danger-bg); color: var(--danger);}
+  </style>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="ds-header">
+    <div class="ds-brand">
+      <span class="ds-logo" aria-hidden="true">OC</span>
+      <span>OpenProject-Chain</span>
+    </div>
+    <button type="button" class="ds-btn" data-theme-toggle aria-pressed="false" aria-label="Zum Dark Mode wechseln">
+      {{ icon("moon") }}
+      <span data-theme-label>Dark Mode</span>
+    </button>
+  </header>
+  <main class="opc-auth-main">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

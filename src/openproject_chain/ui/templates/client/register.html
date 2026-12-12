@@ -1,0 +1,60 @@
+{% extends "auth_base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Teilnehmer-Anmeldung · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<section class="ds-card opc-auth-card ds-stack">
+  <div>
+    <h1>Workshop-Anmeldung</h1>
+    <p class="muted">Geben Sie Ihren Anzeigenamen ein. Ihr persönliches OpenProject-Projekt wird automatisch bereitgestellt.</p>
+  </div>
+
+  {% if error %}
+  <div class="opc-banner danger ds-row" role="alert">
+    {{ icon("alert") }}
+    <span>{{ error }}</span>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/register" class="ds-stack">
+    <div class="ds-field">
+      <label for="display_name">Anzeigename (2–40 Zeichen)</label>
+      <input
+        id="display_name"
+        name="display_name"
+        type="text"
+        class="ds-input"
+        minlength="2"
+        maxlength="40"
+        value="{{ display_name or '' }}"
+        placeholder="z. B. Ada Lovelace"
+        required
+      >
+    </div>
+
+    <button type="submit" class="ds-btn ds-btn-primary">
+      {{ icon("play") }}
+      <span>Teilnehmen &amp; Projekt anlegen</span>
+    </button>
+  </form>
+
+  <details>
+    <summary class="muted" style="cursor: pointer;">Bereits registriert? Mit Einmal-Reconnect-Code verbinden</summary>
+    <form method="post" action="/reconnect" class="ds-stack" style="margin-top: var(--s4);">
+      <div class="ds-field">
+        <label for="reconnect_display_name">Anzeigename</label>
+        <input id="reconnect_display_name" name="display_name" type="text" class="ds-input" minlength="2" maxlength="40" required>
+      </div>
+      <div class="ds-field">
+        <label for="reconnect_code">6-stelliger Reconnect-Code</label>
+        <input id="reconnect_code" name="reconnect_code" type="text" class="ds-input" pattern="\d{6}" maxlength="6" placeholder="123456" required>
+      </div>
+      <button type="submit" class="ds-btn">
+        {{ icon("key") }}
+        <span>Session wiederherstellen</span>
+      </button>
+    </form>
+  </details>
+</section>
+{% endblock %}
