@@ -258,7 +258,7 @@ async def test_task2b_revision_loop_hitl_live_write_and_no_secrets_in_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CLIENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LLM_API_KEY", "sk-secret-must-not-appear-in-state")
     settings = ClientSettings()
 
@@ -358,7 +358,7 @@ async def test_task2b_escalation_and_abort(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CLIENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     settings = ClientSettings()
 
     c_llm, m_llm, r_llm, p_llm = _static_llms(lambda _pv: _make_plan(effort_wp07=20.0))

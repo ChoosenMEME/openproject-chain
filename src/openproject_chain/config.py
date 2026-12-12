@@ -13,6 +13,7 @@ DEFAULT_SCENARIO_CURRENT_DATE = date(2026, 11, 2)
 DEFAULT_REMAINING_WORKDAYS = 30
 DEFAULT_HOURS_PER_WORKDAY = 8.0
 DEFAULT_MAX_REVISIONS = 4
+DEFAULT_LOG_LEVEL = "INFO"
 
 
 class ServerSettings(BaseSettings):
@@ -24,7 +25,6 @@ class ServerSettings(BaseSettings):
         extra="ignore",
     )
 
-    server_public_url: str = "https://dswvi.dynv6.net"
     server_host: str = "0.0.0.0"
     server_port: int = Field(default=8000, ge=1, le=65535)
     instructor_username: str = "instructor"
@@ -34,17 +34,15 @@ class ServerSettings(BaseSettings):
     openproject_base_url: str = "https://your-openproject18-instance.example.com"
     openproject_mcp_path: str = "/mcp"
     mcp_server_transport: Literal["streamable_http", "sse"] = "streamable_http"
-    openproject_admin_api_key: str = ""
-    openproject_client_api_key: str = ""
-    project_assignment_mode: Literal["auto_create", "pool"] = "auto_create"
-    auto_seed_stage_1_on_register: bool = True
+    openproject_api_key: str = ""
 
     scenario_current_date: date = DEFAULT_SCENARIO_CURRENT_DATE
     remaining_workdays: int = Field(default=DEFAULT_REMAINING_WORKDAYS, ge=1)
     hours_per_workday: float = Field(default=DEFAULT_HOURS_PER_WORKDAY, gt=0.0)
     max_revisions: int = Field(default=DEFAULT_MAX_REVISIONS, ge=1)
+    log_level: str = DEFAULT_LOG_LEVEL
 
-    server_db_path: Path = Path("/app/data/server.sqlite")
+    data_dir: Path = Path("./data")
 
     @field_validator("openproject_mcp_path")
     @classmethod
@@ -59,6 +57,11 @@ class ServerSettings(BaseSettings):
         """Return the full OpenProject 18 MCP endpoint URL."""
         base = self.openproject_base_url.rstrip("/")
         return f"{base}{self.openproject_mcp_path}"
+
+    @property
+    def server_db_path(self) -> Path:
+        """Path to the central workshop server SQLite database."""
+        return self.data_dir / "server.sqlite"
 
 
 class ClientSettings(BaseSettings):
@@ -78,33 +81,35 @@ class ClientSettings(BaseSettings):
     llm_model: str = "gpt-4o"
     llm_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     llm_structured_output_method: str = "json_schema"
+    openproject_api_key: str = ""
+    log_level: str = DEFAULT_LOG_LEVEL
 
-    client_data_dir: Path = Path("/app/data")
+    data_dir: Path = Path("./data")
 
     @property
     def session_file_path(self) -> Path:
-        """Path to persisted client registration session."""
-        return self.client_data_dir / "client_session.json"
+        """Path to persisted client session."""
+        return self.data_dir / "client_session.json"
 
     @property
     def state_cache_path(self) -> Path:
         """Path to offline fallback cache of unlocked tasks and bootstrap config."""
-        return self.client_data_dir / "client_state_cache.json"
+        return self.data_dir / "client_state_cache.json"
 
     @property
     def checkpoints_db_path(self) -> Path:
         """Path to LangGraph SQLite checkpointer database."""
-        return self.client_data_dir / "checkpoints.sqlite"
+        return self.data_dir / "checkpoints.sqlite"
 
     @property
     def side_effects_db_path(self) -> Path:
         """Path to local side-effect audit log database."""
-        return self.client_data_dir / "side_effects.sqlite"
+        return self.data_dir / "side_effects.sqlite"
 
     @property
     def runs_dir(self) -> Path:
         """Directory for saved workflow run artifacts."""
-        return self.client_data_dir / "runs"
+        return self.data_dir / "runs"
 
 
 def get_server_settings() -> ServerSettings:

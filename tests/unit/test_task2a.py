@@ -170,7 +170,7 @@ async def test_run_task2a_valid_and_controlled_abort(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CLIENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     settings = ClientSettings()
 
     fake_session = _FakeMCPSession()
@@ -242,9 +242,9 @@ def test_resolve_openproject_target_priority(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CLIENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPENPROJECT_BASE_URL", "https://env.example.com")
-    monkeypatch.setenv("OPENPROJECT_CLIENT_API_KEY", "env-key")
+    monkeypatch.setenv("OPENPROJECT_API_KEY", "env-key")
     monkeypatch.setenv("OPENPROJECT_PROJECT_ID", "11")
 
     settings = ClientSettings()
@@ -294,9 +294,9 @@ def test_cli_task2a_exit_code_2_and_compare_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CLIENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPENPROJECT_BASE_URL", "https://op.example.com")
-    monkeypatch.setenv("OPENPROJECT_CLIENT_API_KEY", "tok")
+    monkeypatch.setenv("OPENPROJECT_API_KEY", "tok")
     monkeypatch.setenv("OPENPROJECT_PROJECT_ID", "42")
 
     runner = CliRunner()

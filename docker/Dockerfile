@@ -6,7 +6,8 @@ WORKDIR /app
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    DATA_DIR=/app/data
 
 RUN groupadd --system appuser \
     && useradd --system --gid appuser --create-home appuser \

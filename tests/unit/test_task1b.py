@@ -90,7 +90,7 @@ async def test_run_task1b_lcel_sequence_and_closed_warning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CLIENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     settings = ClientSettings()
 
     fake_session = _FakeMCPSession()

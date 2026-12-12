@@ -6,6 +6,8 @@ services:
       target: server
     env_file:
       - ../.env.server
+    environment:
+      - DATA_DIR=/app/data
     ports:
       - "${SERVER_PORT:-8000}:8000"
     volumes:

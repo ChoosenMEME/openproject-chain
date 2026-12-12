@@ -63,7 +63,7 @@ def main(
 ) -> None:
     """Seed Stage 1, Stage 2, or reset an OpenProject 18 project."""
     settings = get_server_settings()
-    api_key = settings.openproject_admin_api_key or settings.openproject_client_api_key
+    api_key = settings.openproject_api_key.strip()
     if not api_key:
         console.print("[red]Fehler:[/red] Kein OpenProject API-Key konfiguriert.")
         raise typer.Exit(code=1)

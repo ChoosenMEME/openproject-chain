@@ -87,16 +87,19 @@ def resolve_openproject_target(
         )
 
     env_api_key = (
-        os.environ.get("OPENPROJECT_CLIENT_API_KEY", "").strip()
-        or os.environ.get("OPENPROJECT_ADMIN_API_KEY", "").strip()
+        os.environ.get("OPENPROJECT_API_KEY", "").strip()
+        or client_settings.openproject_api_key.strip()
     )
     resolved_api_key = (
-        (api_key or "").strip() or str(op_session.get("api_key") or "").strip() or env_api_key
+        (api_key or "").strip()
+        or str(session.get("openproject_api_key") or "").strip()
+        or str(op_session.get("api_key") or "").strip()
+        or env_api_key
     )
     if not resolved_api_key:
         raise ValueError(
-            "OpenProject API key is missing. Pass --api-key, register a client session, "
-            "or set OPENPROJECT_CLIENT_API_KEY."
+            "OpenProject API key is missing. Pass --api-key, save it in client_session.json, "
+            "or set OPENPROJECT_API_KEY."
         )
 
     resolved_project_id = (

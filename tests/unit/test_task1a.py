@@ -162,7 +162,7 @@ async def test_run_task1a_tool_loop_blocks_rogue_write_and_saves_artifact(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CLIENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     settings = ClientSettings()
 
     tools = [

@@ -32,7 +32,7 @@ async def test_task2c_restart_persistence_replay_and_fork(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("CLIENT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     settings = ClientSettings()
 
     from collections.abc import AsyncIterator
