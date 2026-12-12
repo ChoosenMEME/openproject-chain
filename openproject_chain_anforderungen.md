@@ -19,8 +19,8 @@
 
 `OpenProject-Chain` vermittelt praktisch KI-Agenten, LangChain und LangGraph anhand eines durchgängigen Projektmanagementszenarios. Das System besteht aus drei Komponenten:
 
-1. **Zentraler Workshop-Server (`https://dswvi.dynv6.net`):** Stellt das Instructor-Webinterface bereit, verwaltet Self-Registration, weist OpenProject-Projekte zu, schaltet Aufgaben (`1A`–`2C`) live per SSE frei, liefert OpenProject- und Szenario-Parameter per Bootstrap an Clients aus und provisioniert OpenProject-Projekte.
-2. **Lokaler Client-Container (`http://localhost:8080`):** Läuft lokal beim Teilnehmer, führt die Python-Workflows (`1A`–`2C`) aus, persistiert SQLite-Checkpoints und Side-Effect-Logs lokal und bietet ein Client-Webinterface (zusätzlich zur CLI).
+1. **Zentraler Workshop-Server (`https://dswvi.dynv6.net`):** Stellt das Instructor-Webinterface bereit, verwaltet vorab angelegte Teilnehmer und deren OpenProject-Projektzuweisungen manuell (oder per CSV-Sync), schaltet Aufgaben (`1A`–`2C`) live per SSE frei, liefert OpenProject-Basis- und Szenario-Parameter per Bootstrap (strikt ohne API-Keys) an Clients aus und steuert OpenProject-Szenarien.
+2. **Lokaler Client (`http://localhost:8080`):** Läuft lokal beim Teilnehmer (mit Python `venv` oder Docker), nutzt ausschließlich den persönlichen OpenProject-API-Key des Teilnehmers, führt die Python-Workflows (`1A`–`2C`) aus, persistiert SQLite-Checkpoints und Side-Effect-Logs lokal und bietet ein Client-Webinterface (zusätzlich zur CLI).
 3. **Externes OpenProject 18:** Läuft unabhängig unter eigener `OPENPROJECT_BASE_URL` (nicht unter `dswvi.dynv6.net`).
 
 ### Unveränderliche Rahmenbedingungen
@@ -28,7 +28,7 @@
 1. **Reiner Live-Betrieb:** Im Produktivcode sind keine Mock-Responses, Fake-LLMs oder künstlich injizierten Fehler zulässig (Mocks ausschließlich in `tests/unit/`).
 2. **Kein künstliches Scheitern:** In Aufgabe 2A entsteht ein Validierungsfehler ausschließlich durch reale Regelverstöße im LLM-Output (z. B. Kritischer Pfad oder Gesamtaufwand `> 30 AT`).
 3. **Mandantentrennung:** Schreibzugriffe außerhalb der zugewiesenen `project_id` werden technisch im Client blockiert (`PermissionError`).
-4. **Vollständige Containerisierung:** Server und Client laufen ohne lokale Python-Installation über Docker Compose; persistente Daten liegen in `/app/data`.
+4. **Lauffähigkeit ohne Docker & Containerisierung:** Server und Client laufen sowohl direkt in einer lokalen Python-`venv` (`DATA_DIR=./data`) als auch über Docker Compose (`DATA_DIR=/app/data`).
 5. **Konfigurierbares LLM-Backend:** OpenAI-kompatible Schnittstelle (`base_url`, `api_key`, `model`).
 6. **Strikte Designsystem-Konformität (`DESIGN.md` & `design.css`):** Beide Webinterfaces (Instructor & Client) nutzen **ausschließlich** `design.css` (Palette *Sand & Burgundy*, `.ds-*`-Komponentenklassen) als globale Basis. Keine parallelen CSS-Frameworks (kein Tailwind/Bootstrap), keine Inline-Hexwerte, keine Verläufe/Glassmorphism, keine Emojis als Funktionssymbole (stattdessen Outline-SVG-Icons `.ds-icon`, 18 px, Strichstärke 1,75).
 
@@ -36,31 +36,33 @@
 
 ## 2. Client-Server-Architektur, Webinterfaces & Authentifizierung
 
-### 2.1 Self-Registration per Anzeigename (ohne Beitrittscode)
+### 2.1 Manueller Teilnehmer-Login & persönlicher OpenProject-API-Key
 
-1. **Erster Aufruf (`http://localhost:8080`):** Existiert `/app/data/client_session.json` nicht, zeigt das Client-UI eine zentrierte `.ds-card` mit einem einzigen `.ds-field` für den **Anzeigenamen** (`display_name`, 2–40 Zeichen, getrimmt, keine Steuerzeichen) und einem `.ds-btn-primary`.
-2. **Registrierung:** `POST https://dswvi.dynv6.net/api/v1/client/register` mit `{"display_name": "..."}`.
-3. **Server-Verarbeitung:** Case-insensitive Eindeutigkeitsprüfung (`409 Conflict` bei Kollision), Generierung eines kryptografischen `session_token` (Bearer), automatische Zuweisung eines OpenProject-Projekts (`auto_create` oder `pool`), Rückgabe aller OpenProject-18- und Szenario-Parameter.
-4. **Lokale Persistenz:** Speicherung in `/app/data/client_session.json` (überlebt Container-Neustarts in Aufgabe 2C).
-5. **Folgeaufrufe:** Authentifizierung per `Authorization: Bearer <session_token>`.
-6. **Kurskontrolle & Reconnect:** Instructor kann Registrierungen jederzeit schließen (`registration_open: false`) und pro Teilnehmer einen 6-stelligen Einmal-Reconnect-Code (TTL 10 Min.) für `POST /api/v1/client/reconnect` generieren.
+1. **Erster Aufruf (`http://localhost:8080`):** Existiert `DATA_DIR/client_session.json` nicht, zeigt das Client-UI eine zentrierte `.ds-card` mit zwei `.ds-field`-Eingaben: **Anzeigename** (`display_name`, wie vom Dozenten angelegt) und **Persönlicher OpenProject-API-Key** (`type="password"`, alternativ lokaler Fallback über `OPENPROJECT_API_KEY`).
+2. **Anmeldung:** `POST https://dswvi.dynv6.net/api/v1/client/login` sendet ausschließlich `{"display_name": "..."}` (niemals den OpenProject-API-Key).
+3. **Server-Verarbeitung:** Case-insensitiver Abgleich auf vorab angelegte Teilnehmer. Existiert der Name nicht, antwortet der Server mit HTTP `404` (*„Teilnehmer nicht gefunden – bitte exakt den vom Dozenten angelegten Namen eingeben“*). Bei bereits aktiver Session liefert der Server HTTP `409` mit Hinweis auf den Session-Reset durch den Dozenten. Bei Erfolg werden `session_token` (Bearer), `openproject` (ohne API-Key), `scenario` und `unlocked_tasks` zurückgegeben.
+4. **Lokale Persistenz & Verbindungsprüfung:** `session_token`, Bootstrap-Daten und der persönliche `openproject_api_key` werden ausschließlich lokal in `DATA_DIR/client_session.json` gespeichert. Direkt nach dem Login (und vor Task-Runs) prüft der Client per REST v3 Zugriff auf die zugewiesene `project_id` und zeigt bei `401`/`403` eine klare Fehlermeldung unter dem Key-Feld unter `/settings`.
+5. **Folgeaufrufe:** Authentifizierung am Workshop-Server per `Authorization: Bearer <session_token>`.
+6. **Gerätewechsel:** Der Dozent setzt im Instructor-UI die aktive Session des Teilnehmers zurück (`session_token_hash = NULL`), sodass eine erneute Anmeldung auf einem neuen Gerät möglich ist.
 
 ### 2.2 Instructor-Webinterface (`https://dswvi.dynv6.net/instructor`)
 
 Aufgebaut mit `.ds-shell`, `.ds-sidebar`, `.ds-header` und `.ds-content`, geschützt durch Admin-Login (`INSTRUCTOR_USERNAME` / `INSTRUCTOR_PASSWORD_HASH`, Session-Cookie):
 
 * **Aufgaben-Freischaltung (Progressive Unlock):** Einzelschalter für `1A`, `1B`, `2A`, `2B`, `2C` mit sofortigem SSE-Push an alle Clients.
-* **Registrierungs- & Teilnehmerverwaltung:** Schalter *Registrierung offen/geschlossen*, `.ds-table` aller Teilnehmer + Projektzuweisung, Button *Reconnect-Code generieren*, Löschen von Test-Accounts (mit `.ds-dialog`-Bestätigung).
+* **Manuelle Teilnehmerverwaltung:** Formular zum Anlegen (`display_name`, `openproject_project_id`, optional Identifier/Name), `.ds-table` aller Teilnehmer + Session-Status (`Aktiv` / `Offen`), Dialog *Bearbeiten*, Button *Session zurücksetzen* (für Gerätewechsel) sowie Löschen (mit `.ds-dialog`-Bestätigung).
+* **CSV-Provisionierung (`scripts/provision_from_csv.py` / `openproject-chain provision-csv`):** Idempotente Anlage von OpenProject-Benutzern (`users.csv`), Projekten, Mitgliedschaften und Arbeitspaketen (`projects.csv`) inkl. `--dry-run` und optionalem `--sync-server-db`.
 * **OpenProject-Szenario-Steuerung:** Ein-Klick-Aktionen für `Seed Stage 1`, `Seed Stage 2` und `Reset` (einzeln oder für alle Projekte).
 * **Live-Fortschrittsmatrix:** Echtzeit-`.ds-table` *Teilnehmer × Aufgabenstufe* mit `.ds-status`-Badges (`Gesperrt`, `Bereit`, `progress` für *Läuft*, `danger` für *Validierungsfehler*, `warning` für *Wartet auf HITL*, `success` für *Abgeschlossen*).
 * **Plenums-Vergleichsansicht:** Aggregierte Übersicht der gewählten Forschungsmethoden, Aufwände und Puffer aus 2B/2C (tabellarische Ziffern via `.ds-metric`).
 
 ### 2.3 Client-Webinterface (`http://localhost:8080`)
 
-Identische `.ds-shell`-Struktur mit `.ds-sidebar` (Aufgaben-Navigation + Teilnehmerprofil in `.ds-profile`) und `.ds-header` (inkl. Light/Dark-Mode-Umschalter `html[data-theme]`):
+Identische `.ds-shell`-Struktur mit `.ds-sidebar` (Aufgaben-Navigation + Link auf `/settings` + Teilnehmerprofil in `.ds-profile`) und `.ds-header` (inkl. Light/Dark-Mode-Umschalter `html[data-theme]`):
 
+* **Lokale Einstellungen (`/settings`):** Nachträgliches Ändern und Prüfen des persönlichen OpenProject-API-Keys, Verbindungsprüfung gegen die zugewiesene `project_id` und lokales Abmelden.
 * **Dynamische Navigation:** Zeigt nur freigeschaltete Aufgaben als aktiv (`aria-current="page"`); gesperrte Stufen erscheinen deaktiviert mit Hinweis *„Wartet auf Freischaltung durch Dozenten“*.
-* **Offline-Fallback:** Caching des letzten Freischaltungs- und Konfigurationsstands in `/app/data/client_state_cache.json`.
+* **Offline-Fallback:** Caching des letzten Freischaltungs- und Konfigurationsstands in `DATA_DIR/client_state_cache.json`.
 * **Aufgabe 1A & 1B:** Start-Buttons (`.ds-btn-primary`), Live-Protokoll der MCP-Tool-Calls (1A), strukturiertes Pydantic-JSON mit `.ds-status`-Validierungs-Badges (1B) und Side-by-Side-Vergleich in `.ds-grid`.
 * **Aufgabe 2A & 2B (HITL im Browser):** Anzeige von aktuellem LangGraph-Node, Revisionszähler (`Revision 2/4`) und `ValidationIssue`-Liste. Bei `human_approval` / `human_escalation`: Anzeige des konkreten **OpenProject-Diffs** (`CREATE`/`UPDATE`/`CANCEL`) in `.ds-table` und Aktionsbuttons (**Freigeben** `.ds-btn-primary`, **Mit Feedback überarbeiten** `.ds-btn`, **Abbrechen** `.ds-btn-danger`).
 * **Aufgabe 2C (Time-Travel-Explorer):** Interaktive `.ds-table` der lokalen `checkpoints.sqlite` mit Aktionen (**Resume**, **Replay**, **Fork mit neuer Methode** via `.ds-dialog`) sowie gerenderte 8-Kriterien-Vergleichstabelle.
@@ -69,16 +71,17 @@ Identische `.ds-shell`-Struktur mit `.ds-sidebar` (Aufgaben-Navigation + Teilneh
 
 | Methode & Pfad | Auth | Funktion |
 | :--- | :--- | :--- |
-| `POST /api/v1/client/register` | Offen (Rate-Limit) | Registriert `display_name`, weist Projekt zu, liefert `session_token`, OpenProject-18-Config, Szenario-Parameter & `unlocked_tasks` |
-| `POST /api/v1/client/reconnect` | Offen (Rate-Limit) | Reconnect mit `display_name` + 6-stelligem `reconnect_code` |
-| `GET /api/v1/client/bootstrap` | Bearer | Liefert aktuelle OpenProject-18-Config, Szenario-Parameter & `unlocked_tasks` |
+| `POST /api/v1/client/login` | Offen (Rate-Limit) | Login mit vorab angelegtem `display_name` (`404` unbekannt, `409` aktive Session); liefert `session_token`, OpenProject-18-Basisdaten (ohne API-Key), Szenario-Parameter & `unlocked_tasks` |
+| `GET /api/v1/client/bootstrap` | Bearer | Liefert aktuelle OpenProject-18-Config (ohne API-Key), Szenario-Parameter & `unlocked_tasks` |
 | `GET /api/v1/client/events` | Bearer | SSE-Stream (`task_unlocked`, `task_locked`, `announcement`) |
 | `POST /api/v1/client/runs` | Bearer | Meldet Run-Status, Validierung, Methode, Aufwand, Puffer & Dauer |
-| `GET /api/v1/instructor/dashboard` | Instructor-Session | Teilnehmer-Matrix, Task-States, `registration_open`, Plenumsdaten |
+| `GET /api/v1/instructor/dashboard` | Instructor-Session | Teilnehmer-Matrix, Task-States, Plenumsdaten |
+| `POST /api/v1/instructor/participants` | Instructor-Session | Teilnehmer manuell anlegen (`display_name`, `project_id`) |
+| `PATCH /api/v1/instructor/participants/{id}` | Instructor-Session | Teilnehmer / Projektzuweisung bearbeiten |
+| `POST /api/v1/instructor/participants/{id}/reset-session` | Instructor-Session | Aktive Client-Session für Gerätewechsel zurücksetzen |
+| `DELETE /api/v1/instructor/participants/{id}` | Instructor-Session | Teilnehmer löschen |
 | `PATCH /api/v1/instructor/tasks/{task_id}` | Instructor-Session | Freischalten/Sperren (`{"unlocked": true|false}`) |
-| `PATCH /api/v1/instructor/settings` | Instructor-Session | Globale Einstellungen (u. a. `registration_open`) |
-| `POST /api/v1/instructor/participants/{id}/reconnect-code` | Instructor-Session | Erzeugt 6-stelligen Einmal-Reconnect-Code (TTL 10 Min.) |
-| `POST /api/v1/instructor/seed` | Instructor-Session | Triggert `stage 1`, `stage 2` oder `reset` für ausgewählte/alle Projekte |
+| `POST /api/v1/instructor/seed` | Instructor-Session | Triggert `stage_1`, `stage_2` oder `reset` für ausgewählte/alle Projekte |
 
 ---
 
@@ -91,7 +94,7 @@ Identische `.ds-shell`-Struktur mit `.ds-sidebar` (Aufgaben-Navigation + Teilneh
 * **LLM & Orchestrierung:** `openai` (1A), `langchain-openai`, `langchain-core`, `langgraph`, `langgraph-checkpoint-sqlite`, `pydantic >= 2.10`, `pydantic-settings`.
 * **MCP & HTTP:** `mcp` (offizielles Python-SDK, Streamable HTTP / SSE), `httpx`.
 * **Plan-Logik & CLI:** `networkx` (DAG/CPM), `typer`, `rich`.
-* **Persistenz:** SQLite 3 (Server: `/app/data/server.sqlite`; Client: `/app/data/checkpoints.sqlite`, `/app/data/side_effects.sqlite`, `/app/data/client_session.json`).
+* **Persistenz:** SQLite 3 (Server: `DATA_DIR/server.sqlite`; Client: `DATA_DIR/checkpoints.sqlite`, `DATA_DIR/side_effects.sqlite`, `DATA_DIR/client_session.json`; Standard `DATA_DIR=./data`, in Docker `/app/data`).
 
 ### 3.2 OpenProject-18-Anbindung (MCP-first + REST-API v3 ergänzend)
 
@@ -99,40 +102,32 @@ Identische `.ds-shell`-Struktur mit `.ds-sidebar` (Aufgaben-Navigation + Teilneh
 * **Aufgaben 1B–2C (Programmatisches MCP):** Deterministische Python-Nodes (`load_project_context`, `apply_to_openproject`) rufen die offiziellen MCP-Tools gezielt per `mcp`-SDK auf:
   * Lesen: `search_work_packages` (Expanded-Modus + vollständige Paginierung), `list_work_package_comments`, `list_work_package_relations`, `list_statuses`.
   * Schreiben (nur nach HITL & Side-Effect-Guard): `get_work_package_form`, `create_work_package`, `update_work_package`, `create_work_package_relation`, `update_work_package_relation`, Delete-Relation-Tool, `create_work_package_comment`.
-* **Ergänzende REST-API v3:** Nur für Projektanlage (`auto_create`), Hard-Reset (`DELETE /api/v3/work_packages/{id}`) und optionalen Fallback.
+* **Ergänzende REST-API v3:** Für CSV-Provisionierung (Benutzer, Projekte, Mitgliedschaften, WPs), Hard-Reset (`DELETE /api/v3/work_packages/{id}`) und Client-Zugriffsprüfung (`GET /api/v3/projects/{id}`).
 * **Zeiteinheiten & Retries:** `1 AT = 8,0h` (`PT8H`), zentrale Konverter `hours_to_iso8601()` / `iso8601_to_hours()`. Exponential-Backoff-Retries (max. 3x) **nur** auf lesende Calls, niemals auf Schreib-Calls.
 
 ### 3.3 Konfigurationsdateien
 
 **Workshop-Server (`.env.server.example`):**
 ```dotenv
-SERVER_PUBLIC_URL=https://dswvi.dynv6.net
-SERVER_HOST=0.0.0.0
-SERVER_PORT=8000
-INSTRUCTOR_USERNAME=instructor
-INSTRUCTOR_PASSWORD_HASH=...
-SESSION_SECRET_KEY=...
-
 OPENPROJECT_BASE_URL=https://your-openproject18-instance.example.com
-OPENPROJECT_MCP_PATH=/mcp
-MCP_SERVER_TRANSPORT=streamable_http
-OPENPROJECT_ADMIN_API_KEY=...
-OPENPROJECT_CLIENT_API_KEY=...
-PROJECT_ASSIGNMENT_MODE=auto_create
-AUTO_SEED_STAGE_1_ON_REGISTER=true
+OPENPROJECT_API_KEY=replace_with_openproject_admin_api_key
 
-SCENARIO_CURRENT_DATE=2026-11-02
-REMAINING_WORKDAYS=30
-HOURS_PER_WORKDAY=8.0
-MAX_REVISIONS=4
+INSTRUCTOR_USERNAME=instructor
+INSTRUCTOR_PASSWORD_HASH=replace_with_password_hash
+SESSION_SECRET_KEY=replace_with_random_secret_key
 
-SERVER_DB_PATH=/app/data/server.sqlite
+# Optionales Szenario-Startdatum (Code-Default: 2026-11-02)
+# SCENARIO_CURRENT_DATE=2026-11-02
 ```
 
 **Teilnehmer-Client (`.env.client.example`) – bewusst minimal:**
 ```dotenv
 WORKSHOP_SERVER_URL=https://dswvi.dynv6.net
-CLIENT_UI_PORT=8080
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_API_KEY=your_llm_api_key
+LLM_MODEL=gpt-4o
+# OPENPROJECT_API_KEY=your_personal_openproject_api_key  # alternativ direkt im Webinterface eingeben
+```
 
 LLM_BASE_URL=https://api.openai.com/v1
 LLM_API_KEY=your_llm_api_key
@@ -180,7 +175,7 @@ LLM_STRUCTURED_OUTPUT_METHOD=json_schema
 ### 5.1 Aufgabe 1A – KI-Agent mit MCP ohne LangChain
 * Reiner Python-Agent-Loop mit `openai`-Client und offiziellem `mcp`-SDK (`ClientSession`), **ohne** `langchain`/`langgraph`.
 * Max. 10 Tool-Call-Iterationen; Ergebnis als Freitext.
-* Speicherung unter `/app/data/runs/task1a_<timestamp>.json` (`raw_text`, `tool_calls_log`, `token_usage`, `duration_sec`).
+* Speicherung unter `DATA_DIR/runs/task1a_<timestamp>.json` (`raw_text`, `tool_calls_log`, `token_usage`, `duration_sec`).
 
 ### 5.2 Aufgabe 1B – Strukturierte Feedbackanalyse mit LangChain
 * Wiederverwendbare LCEL-Kette (`RunnableSequence`): `fetch_context_runnable` (programmatisches MCP) → `ChatPromptTemplate` → `ChatOpenAI.with_structured_output(FeedbackAnalysisResult)` → `domain_validator_runnable`.
@@ -214,7 +209,7 @@ LLM_STRUCTURED_OUTPUT_METHOD=json_schema
   * `apply_to_openproject` (programmatisches MCP + Side-Effect-Guard) → `END`.
 
 ### 5.6 Aufgabe 2C – Checkpointing, Time Travel, Replay, Fork & Side-Effect-Schutz
-* **Persistenz:** `SqliteSaver` auf `/app/data/checkpoints.sqlite`. Interrupt → Container komplett beenden → späteres `resume` über `Command(resume=...)`.
+* **Persistenz:** `SqliteSaver` auf `DATA_DIR/checkpoints.sqlite`. Interrupt → Container/Prozess komplett beenden → späteres `resume` über `Command(resume=...)`.
 * **History:** `graph.get_state_history(config)` tabellarisch in UI & CLI.
 * **Replay:** Neustart ab beliebiger `checkpoint_id` mit erzwungenem `execution_mode = "dry_run"` + automatischer Vergleich mit Originalverlauf.
 * **Fork:** Rückkehr vor `select_method` via `graph.update_state(target_config, values={"forced_method": new_method, "execution_mode": "dry_run", "revision_count": 0, ...}, as_node="analyze_constraints")`. Original-Checkpoints bleiben unverändert.
@@ -222,7 +217,7 @@ LLM_STRUCTURED_OUTPUT_METHOD=json_schema
 * **4-stufiger Seiteneffekt-Schutz:**
   1. `dry_run`-Default bei Replay & Fork.
   2. Zwingendes `human_approval`-Gate vor jedem Schreibvorgang.
-  3. Separates Audit-Log `/app/data/side_effects.sqlite` (Tabelle `applied_mutations` mit `UNIQUE(idempotency_key)` und `plan_hash`-Prüfung → No-Op bei Wiederholung).
+  3. Separates Audit-Log `DATA_DIR/side_effects.sqlite` (Tabelle `applied_mutations` mit `UNIQUE(idempotency_key)` und `plan_hash`-Prüfung → No-Op bei Wiederholung).
   4. Anti-Duplikat-Marker `[openproject-chain:ref=<ref_id>;hash=<short_hash>]` in neu angelegten Work Packages.
 
 ---
@@ -271,7 +266,7 @@ openproject-chain/
 │       ├── config.py
 │       ├── ui/                          # Shared Base-Template (base.html), design.css, SVG-Icons (.ds-icon)
 │       ├── server/                      # FastAPI Workshop-Server, Instructor-UI, SSE, SQLite
-│       ├── client_web/                  # FastAPI Client-UI, Self-Registration, HITL, Time-Travel
+│       ├── client_web/                  # FastAPI Client-UI, Login, lokaler Key, HITL, Time-Travel
 │       ├── clients/                     # openproject_mcp.py, openproject_rest.py, llm_factory.py
 │       ├── schemas/                     # feedback.py, planning.py, api.py
 │       ├── domain/                      # calendar_utils.py, feedback_validator.py, plan_validator.py, side_effect_guard.py
@@ -283,7 +278,8 @@ openproject-chain/
 ├── .env.server.example
 ├── .env.client.example
 ├── pyproject.toml
-└── README.md
+├── README.md                            # Client-Dokumentation (Teilnehmer)
+└── SERVER_SETUP.md                      # Server- & CSV-Provisioning-Dokumentation (Dozenten)
 ```
 
 **Verbindliche UI-Implementierungsregeln aus `DESIGN.md` & `design.css`:**
@@ -317,7 +313,7 @@ Arbeite die folgenden Meilensteine **strikt sequenziell** ab. Führe nach jedem 
 1. **CI/CD & GHCR:** `.github/workflows/ci.yml` und `docker-publish.yml` sind syntaktisch valide; `ruff` und `pytest tests/unit` laufen grün; beide Images (`server` & `client`) lassen sich bauen und für `ghcr.io` taggen.
 2. **Git-Historie:** Saubere, inkrementelle Commits entlang der 9 Meilensteine (kein Monolith-Commit).
 3. **Designsystem & Barrierefreiheit (`DESIGN.md`):** Beide Webinterfaces nutzen zentral `design.css` (Sand & Burgundy, Light Mode Default + persistenter Dark Mode), keine Inline-Hexfarben oder Fremd-Frameworks, keine Emojis als Funktionssymbole; geprüft für Desktop (1440 px), Tablet (768 px), Mobil (390/320 px), Tastaturbedienung, Dialog-Fokus und WCAG 2.2 AA Kontraste.
-4. **Client-Server & Self-Registration:** Client startet mit minimaler `.env.client`, meldet sich nur per Anzeigename an `https://dswvi.dynv6.net` an, persistiert die Session in `/app/data/client_session.json` und erhält OpenProject-18- & Szenario-Parameter via Bootstrap.
+4. **Client-Server & Login:** Client startet mit minimaler `.env.client` (ohne Docker oder mit Docker), meldet sich mit vorab angelegtem Anzeigenamen an `https://dswvi.dynv6.net` an, nutzt ausschließlich den eigenen persönlichen OpenProject-API-Key und persistiert die Session lokal in `DATA_DIR/client_session.json`.
 5. **Progressive Unlock (SSE):** Freischalten einer Aufgabe im Instructor-UI entsperrt diese binnen 1 Sekunde im Client-UI; Offline-Fallback greift bei Server-Ausfall.
 6. **OpenProject-18-MCP & Seeding:** `Stage 1` und `Stage 2` erzeugen reproduzierbar 10 Arbeitspakete, Relationen und Kommentare; Schreibzugriffe außerhalb der eigenen `project_id` werfen `PermissionError`.
 7. **Aufgabe 1A & 1B:** 1A nutzt MCP autonom ohne LangChain; 1B nutzt programmatisches MCP + LCEL + Pydantic + fachliche Validierung (`CREATE`, `UPDATE`, `IGNORE`, Warnung bei `WP-03`).

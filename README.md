@@ -1,128 +1,166 @@
-# OpenProject-Chain
+# OpenProject-Chain – Teilnehmer-Client
 
-Praxisnahe Workshop-Plattform zur Vermittlung von KI-Agenten, LangChain (LCEL, Pydantic v2) und LangGraph (HITL, SQLite-Checkpointing, Time Travel, Replay & Fork) anhand eines durchgängigen Projektmanagementszenarios in **OpenProject 18**.
+> **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](SERVER_SETUP.md) dokumentiert.
 
----
-
-## 1. Architekturüberblick
-
-Das System besteht aus drei entkoppelten Komponenten:
-
-1. **Zentraler Workshop-Server (`https://dswvi.dynv6.net`):**
-   - Stellt das Dozenten-Webinterface (`/instructor`) bereit.
-   - Verwaltet die Self-Registration per Anzeigename, weist OpenProject-18-Projekte zu (`auto_create` oder `pool`), liefert Konfigurationsparameter per Bootstrap aus und schaltet Aufgaben (`1A`–`2C`) live per SSE frei.
-2. **Lokaler Client-Container (`http://localhost:8080`):**
-   - Läuft lokal beim Teilnehmer (Webinterface + `openproject-chain`-CLI).
-   - Führt die Workflows `1A`–`2C` gegen OpenProject 18 (`/mcp` + REST API v3) und das konfigurierte OpenAI-kompatible LLM-Backend aus.
-   - Persistiert Session, Offline-Fallback-Cache, LangGraph-Checkpoints und Side-Effect-Audit-Logs lokal in `/app/data`.
-3. **Externes OpenProject 18:**
-   - Läuft unabhängig unter konfigurierbarer `OPENPROJECT_BASE_URL` und wird primär über den offiziellen OpenProject-18-MCP-Server (`/mcp`, Bearer-Auth als Standard, Basic als Fallback) sowie ergänzend über REST API v3 angebunden.
+**OpenProject-Chain** verbindet KI-Workflows (nativer MCP-Agent, LangChain LCEL, LangGraph mit Human-in-the-Loop, Checkpointing & Time Travel) direkt mit einer **OpenProject-18-Instanz** und dem zentralen Workshop-Server (`https://dswvi.dynv6.net`).
 
 ---
 
-## 2. Schnellstart für Dozenten (Workshop-Server)
+## 1. Voraussetzungen
 
-1. **Konfiguration anlegen:**
-   ```bash
-   cp .env.server.example .env.server
-   ```
-2. **`INSTRUCTOR_PASSWORD_HASH` erzeugen:**
-   ```bash
-   uv run python -c "from openproject_chain.server.security import hash_password; print(hash_password('MEIN_SICHERES_PASSWORT'))"
-   ```
-   Den ausgegebenen `pbkdf2_sha256$...`-Hash sowie `SESSION_SECRET_KEY`, `OPENPROJECT_BASE_URL` und die OpenProject-API-Keys in `.env.server` eintragen.
-3. **Server starten:**
-   ```bash
-   docker compose -f docker/docker-compose.server.yml up --build -d
-   ```
-4. **Pre-Flight-Check & manuelles Seeding (optional):**
-   ```bash
-   uv run python scripts/check_connectivity.py --check-llm
-   uv run python scripts/seed_openproject.py --project-id <PROJECT_ID> --stage 1
-   uv run python scripts/seed_openproject.py --project-id <PROJECT_ID> --stage 2
-   uv run python scripts/seed_openproject.py --project-id <PROJECT_ID> --reset
-   ```
-5. **Dozenten-Cockpit (`/instructor`):**
-   - Aufgabenstufen `1A`–`2C` einzeln per Klick freischalten/sperren (sofortiger SSE-Push an alle Clients).
-   - Registrierung öffnen/schließen, 6-stellige Einmal-Reconnect-Codes (TTL 10 Min.) generieren, Testkonten löschen und `Stage 1` / `Stage 2` / `Reset` für einzelne oder alle Teilnehmerprojekte auslösen.
-   - Live-Fortschrittsmatrix und Plenums-Vergleichsansicht (Methoden, Aufwände, Puffer aus 2B/2C) einsehen.
+- Ihr persönlicher **Anzeigename** (vom Dozenten vorab im Workshop-Server angelegt)
+- Ihr persönlicher **OpenProject-API-Key** (siehe Abschnitt 3)
+- Ein **LLM-API-Key** (OpenAI-kompatibler Endpunkt)
+- **Weg A (ohne Docker):** Python **3.12+** (`python --version`)
+- **Weg B (mit Docker):** Docker Desktop / Docker Engine inkl. Docker Compose
 
 ---
 
-## 3. Schnellstart für Teilnehmer (Lokaler Client)
+## 2. Installation & Start
 
-1. **Minimale Konfiguration anlegen:**
-   ```bash
-   cp .env.client.example .env.client
-   ```
-   In `.env.client` mindestens `LLM_API_KEY` (sowie bei Bedarf `LLM_BASE_URL`, `LLM_MODEL` und `WORKSHOP_SERVER_URL`) setzen.
-2. **Client-Container starten:**
-   ```bash
-   docker compose -f docker/docker-compose.client.yml up --build
-   ```
-3. **Anmeldung im Browser (`http://localhost:8080`):**
-   - Beim ersten Aufruf erscheint die Anmeldekarte für den **Anzeigenamen** (`display_name`, 2–40 Zeichen).
-   - Die Session wird in `/app/data/client_session.json` gespeichert; bei vorübergehendem Server-Ausfall greift der Offline-Fallback über `/app/data/client_state_cache.json`.
-   - Bei Verlust der lokalen Session kann über einen vom Dozenten erzeugten 6-stelligen Reconnect-Code wiederhergestellt werden.
+### Weg A: Ohne Docker (Python `venv` – empfohlen für lokale Entwicklung)
 
-### CLI-Referenz (`openproject-chain`)
+#### Windows (PowerShell)
 
-```bash
-uv run openproject-chain version
-uv run openproject-chain task1a
-uv run openproject-chain task1b
-uv run openproject-chain compare-1a-1b
-uv run openproject-chain task2a
-uv run openproject-chain task2b-start --thread-id run-2b --execution-mode dry_run
-uv run openproject-chain task2b-resume --thread-id run-2b --action approve
-uv run openproject-chain task2c-history --thread-id run-2b
-uv run openproject-chain task2c-replay --thread-id run-2b --checkpoint-id <CHECKPOINT_ID>
-uv run openproject-chain task2c-fork --thread-id run-2b --method "Quantitative Prozessdatenanalyse"
+```powershell
+git clone <REPO-URL>
+cd OpenProject-Chain
+
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e .
+
+Copy-Item .env.client.example .env.client
 ```
 
-*(Priorität der Zielauflösung in der CLI: `CLI-Flags > /app/data/client_session.json > optionale Env-Fallbacks`.)*
+#### macOS / Linux
+
+```bash
+git clone <REPO-URL>
+cd OpenProject-Chain
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+
+cp .env.client.example .env.client
+```
+
+*(Alternativ zu `pip install -e .` funktioniert auch `uv sync && uv run openproject-chain ui`.)*
+
+Öffnen Sie `.env.client` und tragen Sie Ihre LLM-Zugangsdaten ein:
+
+```dotenv
+WORKSHOP_SERVER_URL=https://dswvi.dynv6.net
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_API_KEY=your_llm_api_key
+LLM_MODEL=gpt-4o
+# OPENPROJECT_API_KEY=your_personal_openproject_api_key  # alternativ direkt im Webinterface eingeben
+```
+
+Starten Sie anschließend das lokale Client-Webinterface:
+
+```bash
+openproject-chain ui
+```
+
+Öffnen Sie im Browser **http://127.0.0.1:8080**. Lokale Daten (`client_session.json`, `checkpoints.sqlite`, `side_effects.sqlite`, `runs/`) werden automatisch unter `./data` gespeichert.
 
 ---
 
-## 4. Aufgabenstufen, Validierung & Seiteneffekt-Schutz
+### Weg B: Mit Docker
 
-* **Aufgabe 1A:** Autonomer OpenAI-Agent-Loop mit offiziellem OpenProject-18-MCP-SDK ohne LangChain/LangGraph und mit strikter Read-Only-Allowlist (`search_*`, `list_*`, `get_*`).
-* **Aufgabe 1B:** Strukturierte Feedbackanalyse per LCEL (`RunnableSequence`), Pydantic-Schema `ChangeProposal`, 5-stufiger `DomainFeedbackValidator` und Side-by-Side-Vergleich mit 1A.
-* **Aufgabe 2A:** Strikt lineare 7-stufige LCEL-Planungskette mit deterministischer Validierung und kontrolliertem Abbruch (`PlanValidationError`, Exit-Code `2`) bei realen Regelverstößen.
-* **Aufgabe 2B:** Zustandsbasierter LangGraph-`StateGraph` mit automatischer Revisionsschleife (`max_revisions`), Eskalations-Interrupt, Browser-HITL mit konkretem OpenProject-Diff (`CREATE`/`UPDATE`/`CANCEL`) und MCP-Write.
-* **Aufgabe 2C:** SQLite-Checkpointing (`/app/data/checkpoints.sqlite`), Resume über Container-Neustarts hinweg, Dry-Run-Replay, Fork ab `analyze_constraints` mit alternativer Methode und 8-Kriterien-Vergleich.
+#### Windows (PowerShell)
 
-### 8 deterministische Plan-Prüfregeln (`plan_validator.py`)
+```powershell
+git clone <REPO-URL>
+cd OpenProject-Chain
 
-1. `CLOSED_WP_MODIFIED` – Abgeschlossene Arbeitspakete (`WP-01`–`WP-03`) bleiben unverändert (`action="keep"`).
-2. `INVALID_DEPENDENCY_REF` – Alle `depends_on`-Referenzen sind gültig und verweisen nicht auf stornierte Arbeitspakete.
-3. `CYCLIC_DEPENDENCY` – Zyklenfreiheit (DAG) via `networkx`.
-4. `CRITICAL_PATH_EXCEEDED` – Vorwärtsrechnung `max(EF) <= 30,0 AT`.
-5. `TOTAL_EFFORT_EXCEEDED` – Summe aller offenen Aufwände `<= 30,0 AT`.
-6. `MISSING_OR_LATE_MILESTONE` – Exakt 1 aktiver Abgabe-Milestone (`effort_days == 0`, `due_date <= DEADLINE_DATE`).
-7. `MISSING_REQUIRED_PHASE` – Pflichtphasen `methodology`, `data_collection_analysis`, `discussion`, `writing_submission` abgedeckt.
-8. `ORPHANED_INTERVIEW_WP` – `WP-05`, `WP-06` und `WP-07` explizit im Plan mit `action="cancel"` oder `action="update"` (ohne Interview-Begriffe im Titel).
+Copy-Item .env.client.example .env.client
+# .env.client mit LLM_BASE_URL, LLM_API_KEY und LLM_MODEL ausfüllen
 
-### 4-stufiger Seiteneffekt-Schutz (`side_effect_guard.py`)
+docker compose -f docker/docker-compose.client.yml up -d --build
+```
 
-1. Erzwungener `dry_run`-Default bei Replay & Fork.
-2. Zwingendes `human_approval`-Gate vor jedem OpenProject-Schreibzugriff.
-3. Separates SQLite-Audit-Log (`/app/data/side_effects.sqlite`) mit `UNIQUE(idempotency_key)` und `plan_hash`-Prüfung.
-4. Anti-Duplikat-Marker `[openproject-chain:ref=<ref_id>;hash=<short_hash>]` in neu angelegten Arbeitspaketen sowie technische Mandantentrennung (`PermissionError`).
+#### macOS / Linux
+
+```bash
+git clone <REPO-URL>
+cd OpenProject-Chain
+
+cp .env.client.example .env.client
+# .env.client mit LLM_BASE_URL, LLM_API_KEY und LLM_MODEL ausfüllen
+
+docker compose -f docker/docker-compose.client.yml up -d --build
+```
+
+Öffnen Sie im Browser **http://localhost:8080**. Persistente Daten liegen im Docker-Volume `client_data` unter `/app/data`.
 
 ---
 
-## 5. Designsystem & CI/CD
+## 3. Persönlichen OpenProject-API-Key erstellen
 
-* **Designsystem:** Beide Webinterfaces verwenden zentral [design/design.css](design/design.css) gemäß [design/DESIGN.md](design/DESIGN.md) (*Sand & Burgundy* v1.1, Light Mode als Standard, persistenter Dark Mode über `html[data-theme="dark"]`, lokale Outline-SVG-Icons `.ds-icon`, keine externen CDNs oder Fremd-Frameworks).
-* **Entwicklung & Qualitätssicherung:**
-  ```bash
-  uv sync --group dev
-  uv run ruff check .
-  uv run ruff format --check .
-  uv run mypy src tests scripts
-  uv run pytest tests/unit --cov=openproject_chain --cov-report=term-missing
-  ```
-* **GitHub Actions:**
-  * [.github/workflows/ci.yml](.github/workflows/ci.yml): `ruff`, `mypy`, `pytest tests/unit` sowie Docker-Build-Check für `server` und `client`.
-  * [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml): Multi-Arch-Publishing (`linux/amd64`, `linux/arm64`) nach `ghcr.io`.
+Jeder Teilnehmer arbeitet mit seinem **eigenen** OpenProject-API-Key (der Workshop-Server liefert niemals Admin-Keys aus):
+
+1. Melden Sie sich im Browser in OpenProject 18 an.
+2. Klicken Sie oben rechts auf Ihr Profilbild → **Mein Konto** → **Zugriffstoken** (*Access tokens*).
+3. Erstellen Sie unter **API** einen neuen Token (`+ API`) und kopieren Sie ihn.
+4. Geben Sie den Key direkt bei der Anmeldung im Client-Webinterface ein (Priorität 1, gespeichert in `data/client_session.json`) oder setzen Sie ihn lokal in `.env.client` als `OPENPROJECT_API_KEY=...` (Priorität 2, hilfreich für reine CLI-Läufe).
+
+> **Datenschutz:** Ihr persönlicher `OPENPROJECT_API_KEY` verbleibt ausschließlich lokal auf Ihrem Rechner, wird **niemals** an den Workshop-Server gesendet, erscheint nicht in Logs und wird nicht im LangGraph-State (`checkpoints.sqlite`) gespeichert.
+
+---
+
+## 4. Anmeldung & Funktionsübersicht (Webinterface)
+
+Nach dem Start unter `http://localhost:8080` stehen folgende Bereiche bereit:
+
+- **Workshop-Anmeldung (`/`)**: Anmeldung mit dem vom Dozenten angelegten **Anzeigenamen** (Groß-/Kleinschreibung wird ignoriert) und Ihrem persönlichen OpenProject-API-Key. Unmittelbar nach dem Login prüft der Client per OpenProject REST v3, ob Ihr Key Lese-/Schreibzugriff auf das zugewiesene Projekt hat.
+- **Lokale Einstellungen (`/settings`)**: Nachträgliches Ändern oder Prüfen Ihres persönlichen OpenProject-API-Keys (ohne Server-Übertragung), Verbindungs-Check gegen das zugewiesene Projekt sowie lokales Abmelden (`client_session.json` löschen).
+- **Dynamische Aufgaben-Navigation & SSE**: Sobald der Dozent eine Aufgabenstufe (`1A`–`2C`) freischaltet, werden die gesperrten Menüpunkte und Dashboard-Buttons live per Server-Sent Events (SSE) aktualisiert. Ist der Workshop-Server vorübergehend nicht erreichbar, greift der Offline-Cache (`client_state_cache.json`).
+- **Dark-/Light-Mode**: Umschalter im Header (Standard: Light Mode, persistent in `localStorage`).
+- **Übersicht (`/dashboard`)**: Zeigt Ihr zugewiesenes OpenProject-Projekt, die Szenario-Rahmendaten (aktuelles Datum, verbleibende Arbeitstage, feste Abgabefrist) und den Freischaltungsstatus aller fünf Aufgaben.
+- **Aufgabe 1A (`/tasks/1a`)**: Autonomer Tool-Calling-Agent über OpenProject-18-MCP (strikt Read-Only-Allowlist, ohne LangChain). Zeigt die Freitext-Antwort, Token-Verbrauch, Laufzeit und das vollständige MCP-Tool-Call-Protokoll.
+- **Aufgabe 1B (`/tasks/1b`)**: Strukturierte Feedbackanalyse mit LangChain LCEL, Pydantic (`ChangeProposal`) und deterministischer Validierung (Badges für Befunde/Schweregrade) sowie einem **Side-by-Side-Vergleich 1A vs. 1B**.
+- **Aufgabe 2A (`/tasks/2a`)**: Lineare 7-stufige Projektplanung mit automatischem Abbruch (`PlanValidationError`) und detaillierten CPM-/Aufwands-Befunden, sobald der Plan wegen zu hohem Aufwand scheitert.
+- **Aufgabe 2B (`/tasks/2b`)**: Zustandsbasierte Planung mit LangGraph-Revisionsschleife (`max_revisions = 4`), Human-in-the-Loop-Dialogen (**Eskalation** bei Budget-/Fristproblemen und **Freigabe** mit konkretem OpenProject-Diff `CREATE` / `UPDATE` / `CANCEL`) sowie `dry_run` (Standard) oder idempotentem `live_write` via `side_effects.sqlite`.
+- **Aufgabe 2C (`/tasks/2c`)**: Checkpoint-Historie aus `checkpoints.sqlite`, **Interrupt/Resume** (auch nach Neustart), deterministisches **Dry-Run-Replay** ab beliebigen `checkpoint_id`s, **Fork** vor der Methodenwahl mit alternativer Forschungsmethode sowie **8-Kriterien-Vergleich** (Original vs. Fork).
+
+---
+
+## 5. Client-CLI-Referenz
+
+Alle Aufgaben und Checks lassen sich auch direkt im Terminal ausführen. Bei der Auflösung von Projekt/Key gilt die Priorität **CLI-Flags > `client_session.json` > lokale Env-Variablen**.
+
+| Befehl | Beschreibung | Wichtige Optionen |
+|---|---|---|
+| `openproject-chain ui` | Startet das lokale Client-Webinterface | `--host`, `--port` |
+| `openproject-chain check` | Prüft Workshop-Server, OpenProject REST & MCP, optional LLM | `--project-id`, `--api-key`, `--check-llm`, `--auth-scheme` |
+| `openproject-chain task1a` | Führt Aufgabe 1A (MCP-Agent ohne LangChain) aus | `--project-id`, `--mcp-url`, `--api-key`, `--max-iterations`, `--auth-scheme` |
+| `openproject-chain task1b` | Führt Aufgabe 1B (LCEL + Pydantic + Validierung) aus | `--project-id`, `--mcp-url`, `--api-key`, `--auth-scheme` |
+| `openproject-chain compare-1a-1b` | Zeigt den Vergleich der letzten 1A/1B-Artefakte | `--run-1a`, `--run-1b` |
+| `openproject-chain task2a` | Führt Aufgabe 2A (lineare 7-Stufen-Kette) aus | `--project-id`, `--mcp-url`, `--api-key`, `--current-date`, `--auth-scheme` |
+| `openproject-chain task2b-start` | Startet einen LangGraph-Run für Aufgabe 2B | `--thread-id`, `--execution-mode` (`dry_run` \| `live_write`), `--current-date` |
+| `openproject-chain task2b-resume` | Setzt einen pausierten Thread per `Command(resume=...)` fort | `--thread-id`, `--action`, `--feedback`, `--forced-method`, `--execution-mode` |
+| `openproject-chain task2c-history` | Listet Checkpoints aus `checkpoints.sqlite` tabellarisch auf | `--thread-id` |
+| `openproject-chain task2c-replay` | Führt deterministisches Dry-Run-Replay ab Checkpoint aus | `--thread-id`, `--checkpoint-id` |
+| `openproject-chain task2c-fork` | Erstellt einen Fork mit alternativer Forschungsmethode | `--thread-id`, `--method`, `--checkpoint-id` |
+
+---
+
+## 6. Troubleshooting (Client)
+
+- **PowerShell blockiert `.\.venv\Scripts\Activate.ps1`:**
+  Führen Sie einmalig `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` aus oder rufen Sie direkt `.\.venv\Scripts\openproject-chain.exe ui` auf.
+- **Port `8080` bereits belegt:**
+  Starten Sie mit anderem Port: `openproject-chain ui --port 8090` (oder setzen Sie `CLIENT_UI_PORT=8090`).
+- **„Teilnehmer nicht gefunden – bitte exakt den vom Dozenten angelegten Namen eingeben“ (HTTP `404`):**
+  Offene Selbstregistrierung ist deaktiviert. Prüfen Sie die Schreibweise Ihres Namens beim Dozenten.
+- **„Für diesen Teilnehmer ist bereits eine aktive Session vorhanden“ (HTTP `409`):**
+  Bei einem Gerätewechsel oder falls Sie `data/client_session.json` gelöscht haben, bitten Sie den Dozenten im Instructor-UI auf **„Session zurücksetzen“** zu klicken.
+- **OpenProject-Authentifizierung fehlgeschlagen (HTTP `401`):**
+  Der persönliche API-Key ist ungültig oder abgelaufen. Erstellen Sie in OpenProject unter *Mein Konto → Zugriffstoken* einen neuen Key und speichern Sie ihn unter `/settings`.
+- **Kein Zugriff auf das zugewiesene Projekt (HTTP `403` / `404`):**
+  Ihr OpenProject-Benutzer ist noch nicht Mitglied des zugewiesenen Projekts. Bitten Sie den Dozenten, Sie dem Projekt hinzuzufügen.
+- **LLM-Verbindungsfehler:**
+  Prüfen Sie `LLM_BASE_URL`, `LLM_API_KEY` und `LLM_MODEL` in `.env.client` und testen Sie mit `openproject-chain check --check-llm`.
