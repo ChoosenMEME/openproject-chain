@@ -16,11 +16,11 @@
   </a>
   <a href="/instructor#seeding-section">
     {{ icon("database") }}
-    <span>OpenProject-Szenario</span>
+    <span>Teilnehmer &amp; Szenario</span>
   </a>
   <a href="/instructor#participants-section">
     {{ icon("users") }}
-    <span>Teilnehmer &amp; Matrix</span>
+    <span>Teilnehmer-Matrix</span>
   </a>
   <a href="/instructor#plenary-section">
     {{ icon("compare") }}
@@ -45,9 +45,9 @@
 {% block header_context %}
 <div class="ds-row">
   <strong>Dozenten-Cockpit</strong>
-  <span class="ds-status {% if dashboard.registration_open %}success{% else %}warning{% endif %}">
-    {{ icon("check" if dashboard.registration_open else "lock") }}
-    <span>Registrierung {{ "offen" if dashboard.registration_open else "geschlossen" }}</span>
+  <span class="ds-status success">
+    {{ icon("users") }}
+    <span>Manuelle Teilnehmerverwaltung</span>
   </span>
 </div>
 {% endblock %}
@@ -63,7 +63,7 @@
 <div class="ds-page-head">
   <div>
     <h1>Dozenten-Steuerung</h1>
-    <p>Live-Freischaltung der Aufgabenstufen, Teilnehmerverwaltung und OpenProject-18-Szenariosteuerung.</p>
+    <p>Live-Freischaltung der Aufgabenstufen, manuelle Teilnehmerverwaltung und OpenProject-18-Szenariosteuerung.</p>
   </div>
 </div>
 
@@ -74,32 +74,21 @@
 </div>
 {% endif %}
 
-{% if reconnect_code_info %}
-<div class="opc-banner warning ds-row" role="status">
-  {{ icon("key") }}
-  <span>
-    Einmal-Reconnect-Code für <strong>{{ reconnect_code_info.display_name }}</strong>:
-    <code class="opc-code">{{ reconnect_code_info.reconnect_code }}</code>
-    (gültig 10 Minuten bis {{ reconnect_code_info.expires_at }})
-  </span>
-</div>
-{% endif %}
-
 <section class="ds-grid" aria-label="Workshop-Kennzahlen">
   <article class="ds-card">
-    <small>Registrierte Teilnehmer</small>
+    <small>Angelegte Teilnehmer</small>
     <p class="ds-metric">{{ dashboard.participants|length }}</p>
     <small>Mit zugewiesenem OpenProject-Projekt</small>
+  </article>
+  <article class="ds-card">
+    <small>Aktive Client-Sessions</small>
+    <p class="ds-metric">{{ active_sessions }} / {{ dashboard.participants|length }}</p>
+    <small>Bei Gerätewechsel Session zurücksetzen</small>
   </article>
   <article class="ds-card">
     <small>Freigeschaltete Aufgaben</small>
     <p class="ds-metric">{{ dashboard.unlocked_tasks|length }} / 5</p>
     <small>Sofortiger SSE-Push an alle Clients</small>
-  </article>
-  <article class="ds-card">
-    <small>Self-Registration</small>
-    <p class="ds-metric">{{ "Offen" if dashboard.registration_open else "Geschlossen" }}</p>
-    <small>Steuerbar über Registrierungsschalter</small>
   </article>
 </section>
 
@@ -127,7 +116,7 @@
           <td><strong>{{ tid }}</strong></td>
           <td>{{ TASK_LABELS[tid] }}</td>
           <td>
-            <span class="ds-status {% if is_unlocked %}success{% else %}{% endif %}">
+            <span class="ds-status {% if is_unlocked %}success{% endif %}">
               {{ icon("unlock" if is_unlocked else "lock") }}
               <span>{{ "Freigeschaltet" if is_unlocked else "Gesperrt" }}</span>
             </span>
@@ -151,17 +140,31 @@
 <section id="seeding-section" class="opc-grid-2">
   <article class="ds-card ds-stack">
     <div class="ds-card-head">
-      <h2>Registrierungssteuerung</h2>
-      <span class="ds-status {% if dashboard.registration_open %}success{% else %}warning{% endif %}">
-        {{ icon("check" if dashboard.registration_open else "lock") }}
-        <span>{{ "Offen" if dashboard.registration_open else "Geschlossen" }}</span>
-      </span>
+      <h2>Teilnehmer manuell anlegen</h2>
     </div>
-    <p class="muted">Schließen Sie die Registrierung nach Kursbeginn, um fremde Neuanmeldungen zu verhindern.</p>
-    <form method="post" action="/instructor/settings/registration">
-      <input type="hidden" name="registration_open" value="{{ 'false' if dashboard.registration_open else 'true' }}">
-      <button type="submit" class="ds-btn {% if dashboard.registration_open %}ds-btn-danger{% else %}ds-btn-primary{% endif %}">
-        <span>{{ "Registrierung schließen" if dashboard.registration_open else "Registrierung öffnen" }}</span>
+    <p class="muted">Nur hier (oder per CSV-Provisionierung) angelegte Anzeigenamen können sich im Client anmelden.</p>
+    <form method="post" action="/instructor/participants/create" class="ds-stack">
+      <div class="ds-field">
+        <label for="create_display_name">Anzeigename (2–40 Zeichen)</label>
+        <input id="create_display_name" name="display_name" type="text" class="ds-input" minlength="2" maxlength="40" placeholder="z. B. Ada Lovelace" required>
+      </div>
+      <div class="ds-field">
+        <label for="create_project_id">OpenProject-Projekt-ID</label>
+        <input id="create_project_id" name="project_id" type="number" min="1" class="ds-input" placeholder="z. B. 42" required>
+      </div>
+      <div class="opc-grid-2">
+        <div class="ds-field">
+          <label for="create_project_identifier">Projekt-Identifier (optional)</label>
+          <input id="create_project_identifier" name="project_identifier" type="text" class="ds-input" placeholder="z. B. ws-ada">
+        </div>
+        <div class="ds-field">
+          <label for="create_project_name">Projektname (optional)</label>
+          <input id="create_project_name" name="project_name" type="text" class="ds-input" placeholder="z. B. Workshop Ada">
+        </div>
+      </div>
+      <button type="submit" class="ds-btn ds-btn-primary">
+        {{ icon("users") }}
+        <span>Teilnehmer anlegen</span>
       </button>
     </form>
   </article>
@@ -170,7 +173,7 @@
     <div class="ds-card-head">
       <h2>OpenProject-Szenario (Alle Projekte)</h2>
     </div>
-    <p class="muted">Initialisiert oder eskaliert alle registrierten Teilnehmerprojekte in OpenProject 18.</p>
+    <p class="muted">Initialisiert oder eskaliert alle zugewiesenen Teilnehmerprojekte in OpenProject 18.</p>
     <div class="ds-row">
       <form method="post" action="/instructor/seed">
         <input type="hidden" name="action" value="stage_1">
@@ -201,7 +204,7 @@
   <div class="ds-card-head">
     <div>
       <h2>Teilnehmer &amp; Live-Fortschrittsmatrix</h2>
-      <small>Aktueller Bearbeitungsstand je Teilnehmer und Aufgabenstufe.</small>
+      <small>Aktueller Bearbeitungsstand, Session-Status und Verwaltung je Teilnehmer.</small>
     </div>
   </div>
   {% if dashboard.participants %}
@@ -211,6 +214,7 @@
         <tr>
           <th scope="col">Teilnehmer</th>
           <th scope="col">OpenProject</th>
+          <th scope="col">Session</th>
           {% for tid in task_ids %}
           <th scope="col">{{ tid }}</th>
           {% endfor %}
@@ -222,6 +226,12 @@
         <tr>
           <td><strong>{{ p.display_name }}</strong></td>
           <td><code class="opc-code">#{{ p.project_id }}</code> <small>{{ p.project_identifier }}</small></td>
+          <td>
+            <span class="ds-status {% if p.has_active_session %}success{% endif %}">
+              {{ icon("check" if p.has_active_session else "lock") }}
+              <span>{{ "Aktiv" if p.has_active_session else "Offen" }}</span>
+            </span>
+          </td>
           {% for tid in task_ids %}
           {% set st = p.task_statuses[tid] %}
           {% set label, variant, icon_name = get_status_meta(st) %}
@@ -234,10 +244,13 @@
           {% endfor %}
           <td>
             <div class="ds-row">
-              <form method="post" action="/instructor/participants/{{ p.participant_id }}/reconnect-code">
-                <button type="submit" class="ds-btn" title="Reconnect-Code generieren">
-                  {{ icon("key") }}
-                  <span>Reconnect-Code</span>
+              <button type="button" class="ds-btn" data-open-dialog="edit-participant-{{ p.participant_id }}">
+                <span>Bearbeiten</span>
+              </button>
+              <form method="post" action="/instructor/participants/{{ p.participant_id }}/reset-session">
+                <button type="submit" class="ds-btn" title="Aktive Client-Session für Gerätewechsel zurücksetzen">
+                  {{ icon("refresh") }}
+                  <span>Session zurücksetzen</span>
                 </button>
               </form>
               <form method="post" action="/instructor/seed">
@@ -259,7 +272,7 @@
     </table>
   </div>
   {% else %}
-  <p class="muted">Noch keine Teilnehmer registriert. Teilen Sie die Server-URL, sobald die Registrierung offen ist.</p>
+  <p class="muted">Noch keine Teilnehmer angelegt. Legen Sie oben Teilnehmer an oder nutzen Sie das CSV-Provisionierungs-Skript (<code class="opc-code">--sync-server-db</code>).</p>
   {% endif %}
 </section>
 
@@ -305,6 +318,32 @@
 
 {% block dialogs %}
 {% for p in dashboard.participants %}
+<dialog id="edit-participant-{{ p.participant_id }}" class="ds-dialog" aria-labelledby="edit-title-{{ p.participant_id }}">
+  <form method="post" action="/instructor/participants/{{ p.participant_id }}/edit" class="ds-stack">
+    <h2 id="edit-title-{{ p.participant_id }}">Teilnehmer bearbeiten</h2>
+    <div class="ds-field">
+      <label for="edit_name_{{ p.participant_id }}">Anzeigename</label>
+      <input id="edit_name_{{ p.participant_id }}" name="display_name" type="text" class="ds-input" minlength="2" maxlength="40" value="{{ p.display_name }}" required>
+    </div>
+    <div class="ds-field">
+      <label for="edit_pid_{{ p.participant_id }}">OpenProject-Projekt-ID</label>
+      <input id="edit_pid_{{ p.participant_id }}" name="project_id" type="number" min="1" class="ds-input" value="{{ p.project_id }}" required>
+    </div>
+    <div class="ds-field">
+      <label for="edit_ident_{{ p.participant_id }}">Projekt-Identifier</label>
+      <input id="edit_ident_{{ p.participant_id }}" name="project_identifier" type="text" class="ds-input" value="{{ p.project_identifier }}">
+    </div>
+    <div class="ds-field">
+      <label for="edit_pname_{{ p.participant_id }}">Projektname</label>
+      <input id="edit_pname_{{ p.participant_id }}" name="project_name" type="text" class="ds-input" value="{{ p.project_name }}">
+    </div>
+    <div class="ds-row" style="justify-content: flex-end;">
+      <button type="button" class="ds-btn" data-close-dialog>Abbrechen</button>
+      <button type="submit" class="ds-btn ds-btn-primary">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="delete-participant-{{ p.participant_id }}" class="ds-dialog" aria-labelledby="delete-title-{{ p.participant_id }}">
   <div class="ds-stack">
     <h2 id="delete-title-{{ p.participant_id }}">Teilnehmerkonto löschen?</h2>

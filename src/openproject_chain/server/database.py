@@ -6,7 +6,7 @@ import contextlib
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from pydantic import BaseModel
 
@@ -32,17 +32,18 @@ class ParticipantRecord(BaseModel):
     project_id: int
     project_identifier: str
     project_name: str
+    has_active_session: bool = False
     created_at: str
 
 
-class PoolProjectRecord(BaseModel):
-    """Pre-provisioned OpenProject project from the pool."""
+def _default_project_identifier(project_id: int, raw: str | None) -> str:
+    cleaned = (raw or "").strip()
+    return cleaned or f"project-{project_id}"
 
-    id: int
-    project_id: int
-    project_identifier: str
-    project_name: str
-    assigned_participant_id: int | None = None
+
+def _default_project_name(project_id: int, raw: str | None) -> str:
+    cleaned = (raw or "").strip()
+    return cleaned or f"Projekt #{project_id}"
 
 
 class ServerDatabase:
@@ -65,10 +66,6 @@ class ServerDatabase:
         with contextlib.closing(self._connect()) as conn, conn:
             conn.executescript(
                 """
-                CREATE TABLE IF NOT EXISTS settings (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                );
                 CREATE TABLE IF NOT EXISTS task_states (
                     task_id TEXT PRIMARY KEY,
                     unlocked INTEGER NOT NULL DEFAULT 0,
@@ -78,25 +75,10 @@ class ServerDatabase:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     display_name TEXT NOT NULL,
                     display_name_normalized TEXT NOT NULL UNIQUE,
-                    session_token_hash TEXT NOT NULL UNIQUE,
+                    session_token_hash TEXT UNIQUE,
                     project_id INTEGER NOT NULL,
                     project_identifier TEXT NOT NULL,
                     project_name TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS project_pool (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    project_id INTEGER NOT NULL UNIQUE,
-                    project_identifier TEXT NOT NULL,
-                    project_name TEXT NOT NULL,
-                    assigned_participant_id INTEGER
-                );
-                CREATE TABLE IF NOT EXISTS reconnect_codes (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    participant_id INTEGER NOT NULL,
-                    code_hash TEXT NOT NULL,
-                    expires_at TEXT NOT NULL,
-                    used INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS task_runs (
@@ -115,9 +97,6 @@ class ServerDatabase:
                 );
                 """
             )
-            conn.execute(
-                "INSERT OR IGNORE INTO settings (key, value) VALUES ('registration_open', 'true')"
-            )
             for task_id in TASK_IDS:
                 conn.execute(
                     """
@@ -127,29 +106,6 @@ class ServerDatabase:
                     (task_id, now),
                 )
         self._initialized = True
-
-    def is_registration_open(self) -> bool:
-        """Return True if client self-registration is currently open."""
-        self._ensure_initialized()
-        with contextlib.closing(self._connect()) as conn:
-            row = conn.execute(
-                "SELECT value FROM settings WHERE key = 'registration_open'"
-            ).fetchone()
-            return row is None or str(row["value"]).lower() == "true"
-
-    def set_registration_open(self, is_open: bool) -> bool:
-        """Update registration_open setting and return the new value."""
-        self._ensure_initialized()
-        val = "true" if is_open else "false"
-        with contextlib.closing(self._connect()) as conn, conn:
-            conn.execute(
-                """
-                INSERT INTO settings (key, value) VALUES ('registration_open', ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value
-                """,
-                (val,),
-            )
-        return is_open
 
     def get_unlocked_tasks(self) -> list[TaskId]:
         """Return unlocked task IDs in canonical order."""
@@ -176,29 +132,39 @@ class ServerDatabase:
             )
         return self.get_unlocked_tasks()
 
-    def display_name_exists(self, display_name: str) -> bool:
+    def display_name_exists(self, display_name: str, *, exclude_id: int | None = None) -> bool:
         """Check case-insensitively whether display_name is already registered."""
         self._ensure_initialized()
         normalized = display_name.strip().casefold()
         with contextlib.closing(self._connect()) as conn:
-            row = conn.execute(
-                "SELECT 1 FROM participants WHERE display_name_normalized = ? LIMIT 1",
-                (normalized,),
-            ).fetchone()
+            if exclude_id is None:
+                row = conn.execute(
+                    "SELECT 1 FROM participants WHERE display_name_normalized = ? LIMIT 1",
+                    (normalized,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT 1 FROM participants WHERE display_name_normalized = ? AND id != ? "
+                    "LIMIT 1",
+                    (normalized, exclude_id),
+                ).fetchone()
             return row is not None
 
     def create_participant(
         self,
         display_name: str,
-        session_token_hash: str,
         project_id: int,
-        project_identifier: str,
-        project_name: str,
+        project_identifier: str | None = None,
+        project_name: str | None = None,
+        *,
+        session_token_hash: str | None = None,
     ) -> ParticipantRecord:
         """Insert a new participant record, enforcing case-insensitive uniqueness."""
         self._ensure_initialized()
         cleaned = display_name.strip()
         normalized = cleaned.casefold()
+        resolved_identifier = _default_project_identifier(project_id, project_identifier)
+        resolved_name = _default_project_name(project_id, project_name)
         now = datetime.now(UTC).isoformat()
         try:
             with contextlib.closing(self._connect()) as conn, conn:
@@ -219,23 +185,24 @@ class ServerDatabase:
                         normalized,
                         session_token_hash,
                         project_id,
-                        project_identifier,
-                        project_name,
+                        resolved_identifier,
+                        resolved_name,
                         now,
                     ),
                 )
                 participant_id = int(cursor.lastrowid or 0)
         except sqlite3.IntegrityError as exc:
             raise DuplicateDisplayNameError(
-                f"Display name {cleaned!r} is already registered."
+                f"Teilnehmername {cleaned!r} existiert bereits."
             ) from exc
 
         return ParticipantRecord(
             id=participant_id,
             display_name=cleaned,
             project_id=project_id,
-            project_identifier=project_identifier,
-            project_name=project_name,
+            project_identifier=resolved_identifier,
+            project_name=resolved_name,
+            has_active_session=session_token_hash is not None,
             created_at=now,
         )
 
@@ -247,6 +214,7 @@ class ServerDatabase:
             project_id=int(row["project_id"]),
             project_identifier=str(row["project_identifier"]),
             project_name=str(row["project_name"]),
+            has_active_session=row["session_token_hash"] is not None,
             created_at=str(row["created_at"]),
         )
 
@@ -256,7 +224,8 @@ class ServerDatabase:
         with contextlib.closing(self._connect()) as conn:
             row = conn.execute(
                 """
-                SELECT id, display_name, project_id, project_identifier, project_name, created_at
+                SELECT id, display_name, session_token_hash, project_id,
+                       project_identifier, project_name, created_at
                 FROM participants
                 WHERE session_token_hash = ?
                 LIMIT 1
@@ -271,7 +240,8 @@ class ServerDatabase:
         with contextlib.closing(self._connect()) as conn:
             row = conn.execute(
                 """
-                SELECT id, display_name, project_id, project_identifier, project_name, created_at
+                SELECT id, display_name, session_token_hash, project_id,
+                       project_identifier, project_name, created_at
                 FROM participants
                 WHERE id = ?
                 LIMIT 1
@@ -287,7 +257,8 @@ class ServerDatabase:
         with contextlib.closing(self._connect()) as conn:
             row = conn.execute(
                 """
-                SELECT id, display_name, project_id, project_identifier, project_name, created_at
+                SELECT id, display_name, session_token_hash, project_id,
+                       project_identifier, project_name, created_at
                 FROM participants
                 WHERE display_name_normalized = ?
                 LIMIT 1
@@ -302,26 +273,132 @@ class ServerDatabase:
         with contextlib.closing(self._connect()) as conn:
             rows = conn.execute(
                 """
-                SELECT id, display_name, project_id, project_identifier, project_name, created_at
+                SELECT id, display_name, session_token_hash, project_id,
+                       project_identifier, project_name, created_at
                 FROM participants
                 ORDER BY id ASC
                 """
             ).fetchall()
         return [self._row_to_participant(row) for row in rows]
 
-    def delete_participant(self, participant_id: int) -> bool:
-        """Delete a participant, release any pool project, and clean up child rows."""
+    def update_participant(
+        self,
+        participant_id: int,
+        *,
+        display_name: str | None = None,
+        project_id: int | None = None,
+        project_identifier: str | None = None,
+        project_name: str | None = None,
+    ) -> ParticipantRecord | None:
+        """Update a participant's display_name or OpenProject project assignment."""
+        existing = self.get_participant_by_id(participant_id)
+        if existing is None:
+            return None
+
+        new_display_name = display_name.strip() if display_name is not None else existing.display_name
+        new_normalized = new_display_name.casefold()
+        new_project_id = project_id if project_id is not None else existing.project_id
+        new_identifier = (
+            _default_project_identifier(new_project_id, project_identifier)
+            if project_identifier is not None
+            else existing.project_identifier
+        )
+        new_project_name = (
+            _default_project_name(new_project_id, project_name)
+            if project_name is not None
+            else existing.project_name
+        )
+
+        try:
+            with contextlib.closing(self._connect()) as conn, conn:
+                conn.execute(
+                    """
+                    UPDATE participants
+                    SET display_name = ?,
+                        display_name_normalized = ?,
+                        project_id = ?,
+                        project_identifier = ?,
+                        project_name = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        new_display_name,
+                        new_normalized,
+                        new_project_id,
+                        new_identifier,
+                        new_project_name,
+                        participant_id,
+                    ),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise DuplicateDisplayNameError(
+                f"Teilnehmername {new_display_name!r} existiert bereits."
+            ) from exc
+
+        return self.get_participant_by_id(participant_id)
+
+    def activate_participant_session(
+        self,
+        participant_id: int,
+        session_token_hash: str,
+    ) -> ParticipantRecord | None:
+        """Bind a new session token hash if no session is currently active."""
         self._ensure_initialized()
         with contextlib.closing(self._connect()) as conn, conn:
-            conn.execute(
-                "UPDATE project_pool SET assigned_participant_id = NULL "
-                "WHERE assigned_participant_id = ?",
+            cursor = conn.execute(
+                """
+                UPDATE participants
+                SET session_token_hash = ?
+                WHERE id = ? AND session_token_hash IS NULL
+                """,
+                (session_token_hash, participant_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_participant_by_id(participant_id)
+
+    def reset_participant_session(self, participant_id: int) -> bool:
+        """Clear active session token hash so the participant can log in on a new device."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                "UPDATE participants SET session_token_hash = NULL WHERE id = ?",
                 (participant_id,),
             )
-            conn.execute(
-                "DELETE FROM reconnect_codes WHERE participant_id = ?",
-                (participant_id,),
+            return cursor.rowcount > 0
+
+    def upsert_participant(
+        self,
+        display_name: str,
+        project_id: int,
+        project_identifier: str | None = None,
+        project_name: str | None = None,
+    ) -> tuple[ParticipantRecord, Literal["created", "updated"]]:
+        """Create or update a participant by display_name while preserving any active session."""
+        existing = self.get_participant_by_display_name(display_name)
+        if existing is None:
+            created = self.create_participant(
+                display_name=display_name,
+                project_id=project_id,
+                project_identifier=project_identifier,
+                project_name=project_name,
             )
+            return created, "created"
+
+        updated = self.update_participant(
+            existing.id,
+            display_name=display_name,
+            project_id=project_id,
+            project_identifier=_default_project_identifier(project_id, project_identifier),
+            project_name=_default_project_name(project_id, project_name),
+        )
+        assert updated is not None
+        return updated, "updated"
+
+    def delete_participant(self, participant_id: int) -> bool:
+        """Delete a participant and its associated task run metrics."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn, conn:
             conn.execute(
                 "DELETE FROM task_runs WHERE participant_id = ?",
                 (participant_id,),
@@ -331,119 +408,6 @@ class ServerDatabase:
                 (participant_id,),
             )
             return cursor.rowcount > 0
-
-    def add_pool_project(
-        self,
-        project_id: int,
-        project_identifier: str,
-        project_name: str,
-    ) -> None:
-        """Register a pre-created OpenProject project into the assignment pool."""
-        self._ensure_initialized()
-        with contextlib.closing(self._connect()) as conn, conn:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO project_pool (
-                    project_id, project_identifier, project_name, assigned_participant_id
-                ) VALUES (?, ?, ?, NULL)
-                """,
-                (project_id, project_identifier, project_name),
-            )
-
-    def claim_pool_project(self) -> PoolProjectRecord | None:
-        """Return the next unassigned project from project_pool, if any."""
-        self._ensure_initialized()
-        with contextlib.closing(self._connect()) as conn:
-            row = conn.execute(
-                """
-                SELECT id, project_id, project_identifier, project_name, assigned_participant_id
-                FROM project_pool
-                WHERE assigned_participant_id IS NULL
-                ORDER BY id ASC
-                LIMIT 1
-                """
-            ).fetchone()
-            if row is None:
-                return None
-            return PoolProjectRecord(
-                id=int(row["id"]),
-                project_id=int(row["project_id"]),
-                project_identifier=str(row["project_identifier"]),
-                project_name=str(row["project_name"]),
-                assigned_participant_id=row["assigned_participant_id"],
-            )
-
-    def bind_pool_project(self, project_id: int, participant_id: int) -> None:
-        """Mark a pool project as assigned to a participant."""
-        self._ensure_initialized()
-        with contextlib.closing(self._connect()) as conn, conn:
-            conn.execute(
-                "UPDATE project_pool SET assigned_participant_id = ? WHERE project_id = ?",
-                (participant_id, project_id),
-            )
-
-    def create_reconnect_code(
-        self,
-        participant_id: int,
-        code_hash: str,
-        expires_at: datetime,
-    ) -> None:
-        """Store a hashed 6-digit one-time reconnect code."""
-        self._ensure_initialized()
-        now = datetime.now(UTC).isoformat()
-        with contextlib.closing(self._connect()) as conn, conn:
-            conn.execute(
-                """
-                INSERT INTO reconnect_codes (
-                    participant_id, code_hash, expires_at, used, created_at
-                ) VALUES (?, ?, ?, 0, ?)
-                """,
-                (participant_id, code_hash, expires_at.isoformat(), now),
-            )
-
-    def redeem_reconnect_code(
-        self,
-        display_name: str,
-        code_hash: str,
-        new_session_token_hash: str,
-        *,
-        now: datetime | None = None,
-    ) -> ParticipantRecord | None:
-        """Verify and consume a one-time reconnect code, rotating the bearer token hash."""
-        self._ensure_initialized()
-        participant = self.get_participant_by_display_name(display_name)
-        if participant is None:
-            return None
-
-        current_time = now or datetime.now(UTC)
-        with contextlib.closing(self._connect()) as conn, conn:
-            row = conn.execute(
-                """
-                SELECT id, expires_at
-                FROM reconnect_codes
-                WHERE participant_id = ? AND code_hash = ? AND used = 0
-                ORDER BY id DESC
-                LIMIT 1
-                """,
-                (participant.id, code_hash),
-            ).fetchone()
-            if row is None:
-                return None
-            expires_at = datetime.fromisoformat(str(row["expires_at"]))
-            if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=UTC)
-            if current_time > expires_at:
-                return None
-
-            conn.execute(
-                "UPDATE reconnect_codes SET used = 1 WHERE id = ?",
-                (int(row["id"]),),
-            )
-            conn.execute(
-                "UPDATE participants SET session_token_hash = ? WHERE id = ?",
-                (new_session_token_hash, participant.id),
-            )
-        return participant
 
     def record_task_run(self, participant_id: int, report: ClientRunReportRequest) -> None:
         """Persist a client-reported workflow run status."""
@@ -477,7 +441,6 @@ class ServerDatabase:
     def build_dashboard_response(self) -> InstructorDashboardResponse:
         """Assemble the live participant matrix and plenary comparison data."""
         self._ensure_initialized()
-        registration_open = self.is_registration_open()
         unlocked_tasks = self.get_unlocked_tasks()
         unlocked_set = set(unlocked_tasks)
         participants = self.list_participants()
@@ -528,6 +491,8 @@ class ServerDatabase:
                     display_name=p.display_name,
                     project_id=p.project_id,
                     project_identifier=p.project_identifier,
+                    project_name=p.project_name,
+                    has_active_session=p.has_active_session,
                     task_statuses=statuses,
                     selected_method=method,
                     total_effort_days=effort,
@@ -536,7 +501,6 @@ class ServerDatabase:
             )
 
         return InstructorDashboardResponse(
-            registration_open=registration_open,
             unlocked_tasks=unlocked_tasks,
             participants=entries,
         )

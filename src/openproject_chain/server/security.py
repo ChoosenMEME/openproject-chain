@@ -56,13 +56,8 @@ def generate_session_token() -> str:
 
 
 def hash_token(token: str) -> str:
-    """Compute a deterministic SHA-256 hex digest for bearer tokens and reconnect codes."""
+    """Compute a deterministic SHA-256 hex digest for bearer session tokens."""
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def generate_reconnect_code() -> str:
-    """Generate a 6-digit numeric one-time reconnect code."""
-    return f"{secrets.randbelow(1_000_000):06d}"
 
 
 def create_instructor_session_token(username: str, secret_key: str) -> str:

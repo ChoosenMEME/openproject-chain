@@ -59,7 +59,7 @@ async def test_instructor_task_toggle_broadcasts_sse_event(tmp_path: Path) -> No
         instructor_username="instructor",
         instructor_password_hash=hash_password("pw", iterations=1_000),
         session_secret_key="sse-secret",
-        server_db_path=tmp_path / "server.sqlite",
+        data_dir=tmp_path,
     )
     bus = SSEBroadcaster()
     app = create_server_app(

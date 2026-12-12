@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 from fastapi import FastAPI, Form, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
+from pydantic import ValidationError
 
 from openproject_chain.config import ServerSettings
-from openproject_chain.schemas.api import TASK_IDS, SSEEventPayload, TaskId
-from openproject_chain.server.database import ServerDatabase
+from openproject_chain.schemas.api import (
+    TASK_IDS,
+    InstructorParticipantCreateRequest,
+    InstructorParticipantUpdateRequest,
+    SSEEventPayload,
+    TaskId,
+)
+from openproject_chain.server.database import DuplicateDisplayNameError, ServerDatabase
 from openproject_chain.server.provisioning import ProjectProvisioner
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
     create_instructor_session_token,
-    generate_reconnect_code,
-    hash_token,
     verify_instructor_session_token,
     verify_password,
 )
@@ -42,20 +47,20 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
         *,
         flash_message: str | None = None,
         flash_variant: str = "success",
-        reconnect_code_info: dict[str, str] | None = None,
     ) -> HTMLResponse:
         db: ServerDatabase = fastapi_app.state.database
         dashboard = db.build_dashboard_response()
+        active_sessions = sum(1 for p in dashboard.participants if p.has_active_session)
         return templates.TemplateResponse(
             request,
             "instructor/dashboard.html",
             {
                 "instructor_username": instructor_username,
                 "dashboard": dashboard,
+                "active_sessions": active_sessions,
                 "task_ids": TASK_IDS,
                 "flash_message": flash_message,
                 "flash_variant": flash_variant,
-                "reconnect_code_info": reconnect_code_info,
             },
         )
 
@@ -153,28 +158,101 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
-    @fastapi_app.post("/instructor/settings/registration")
-    def instructor_toggle_registration_form(
+    @fastapi_app.post("/instructor/participants/create", response_class=HTMLResponse)
+    def instructor_create_participant_form(
         request: Request,
-        registration_open: str = Form(...),
+        display_name: str = Form(...),
+        project_id: int = Form(...),
+        project_identifier: str = Form(""),
+        project_name: str = Form(""),
     ) -> Response:
         username = _current_instructor(request)
         if username is None:
             return RedirectResponse(url="/instructor/login", status_code=status.HTTP_303_SEE_OTHER)
         db: ServerDatabase = fastapi_app.state.database
-        new_val = registration_open.strip().lower() == "true"
-        db.set_registration_open(new_val)
-        msg = "Registrierung+geöffnet." if new_val else "Registrierung+geschlossen."
-        return RedirectResponse(
-            url=f"/instructor?flash={msg}",
-            status_code=status.HTTP_303_SEE_OTHER,
+        try:
+            req = InstructorParticipantCreateRequest(
+                display_name=display_name,
+                project_id=project_id,
+                project_identifier=project_identifier or None,
+                project_name=project_name or None,
+            )
+            created = db.create_participant(
+                display_name=req.display_name,
+                project_id=req.project_id,
+                project_identifier=req.project_identifier,
+                project_name=req.project_name,
+            )
+        except (ValidationError, DuplicateDisplayNameError) as exc:
+            return _render_dashboard(
+                request,
+                username,
+                flash_message=f"Teilnehmer konnte nicht angelegt werden: {exc}",
+                flash_variant="danger",
+            )
+        return _render_dashboard(
+            request,
+            username,
+            flash_message=(
+                f"Teilnehmer '{created.display_name}' (Projekt #{created.project_id}) angelegt."
+            ),
         )
 
     @fastapi_app.post(
-        "/instructor/participants/{participant_id}/reconnect-code",
+        "/instructor/participants/{participant_id}/edit",
         response_class=HTMLResponse,
     )
-    def instructor_generate_reconnect_code_form(
+    def instructor_edit_participant_form(
+        request: Request,
+        participant_id: int,
+        display_name: str = Form(...),
+        project_id: int = Form(...),
+        project_identifier: str = Form(""),
+        project_name: str = Form(""),
+    ) -> Response:
+        username = _current_instructor(request)
+        if username is None:
+            return RedirectResponse(url="/instructor/login", status_code=status.HTTP_303_SEE_OTHER)
+        db: ServerDatabase = fastapi_app.state.database
+        try:
+            req = InstructorParticipantUpdateRequest(
+                display_name=display_name,
+                project_id=project_id,
+                project_identifier=project_identifier,
+                project_name=project_name,
+            )
+            updated = db.update_participant(
+                participant_id,
+                display_name=req.display_name,
+                project_id=req.project_id,
+                project_identifier=req.project_identifier,
+                project_name=req.project_name,
+            )
+        except (ValidationError, DuplicateDisplayNameError) as exc:
+            return _render_dashboard(
+                request,
+                username,
+                flash_message=f"Änderung fehlgeschlagen: {exc}",
+                flash_variant="danger",
+            )
+        if updated is None:
+            return _render_dashboard(
+                request,
+                username,
+                flash_message=f"Teilnehmer {participant_id} wurde nicht gefunden.",
+                flash_variant="danger",
+            )
+        return _render_dashboard(
+            request,
+            username,
+            flash_message=f"Teilnehmer '{updated.display_name}' aktualisiert.",
+        )
+
+    @fastapi_app.post(
+        "/instructor/participants/{participant_id}/reset-session",
+        response_class=HTMLResponse,
+    )
+    def instructor_reset_session_form(
         request: Request,
         participant_id: int,
     ) -> Response:
@@ -183,24 +261,20 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             return RedirectResponse(url="/instructor/login", status_code=status.HTTP_303_SEE_OTHER)
         db: ServerDatabase = fastapi_app.state.database
         participant = db.get_participant_by_id(participant_id)
-        if participant is None:
+        if participant is None or not db.reset_participant_session(participant_id):
             return _render_dashboard(
                 request,
                 username,
                 flash_message=f"Teilnehmer {participant_id} wurde nicht gefunden.",
                 flash_variant="danger",
             )
-        code = generate_reconnect_code()
-        expires_at = datetime.now(UTC) + timedelta(minutes=10)
-        db.create_reconnect_code(participant_id, hash_token(code), expires_at)
         return _render_dashboard(
             request,
             username,
-            reconnect_code_info={
-                "display_name": participant.display_name,
-                "reconnect_code": code,
-                "expires_at": expires_at.strftime("%H:%M:%S UTC"),
-            },
+            flash_message=(
+                f"Session für '{participant.display_name}' zurückgesetzt. "
+                "Erneute Anmeldung auf einem neuen Gerät ist möglich."
+            ),
         )
 
     @fastapi_app.post("/instructor/participants/{participant_id}/delete")

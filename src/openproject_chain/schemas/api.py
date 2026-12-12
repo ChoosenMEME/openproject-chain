@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date, datetime
 from typing import Literal
 
@@ -20,8 +19,6 @@ RunStatus = Literal[
     "aborted",
 ]
 
-_RECONNECT_CODE_RE = re.compile(r"^\d{6}$")
-
 
 def _validate_display_name(value: str) -> str:
     cleaned = value.strip()
@@ -32,8 +29,8 @@ def _validate_display_name(value: str) -> str:
     return cleaned
 
 
-class ClientRegisterRequest(BaseModel):
-    """Self-registration request payload."""
+class ClientLoginRequest(BaseModel):
+    """Client login request payload using pre-created participant display_name."""
 
     display_name: str
 
@@ -43,34 +40,43 @@ class ClientRegisterRequest(BaseModel):
         return _validate_display_name(value)
 
 
-class ClientReconnectRequest(BaseModel):
-    """Reconnect request using display_name and a 6-digit one-time code."""
+class InstructorParticipantCreateRequest(BaseModel):
+    """Payload for POST /api/v1/instructor/participants."""
 
     display_name: str
-    reconnect_code: str
+    project_id: int = Field(ge=1)
+    project_identifier: str | None = None
+    project_name: str | None = None
 
     @field_validator("display_name")
     @classmethod
     def _clean_display_name(cls, value: str) -> str:
         return _validate_display_name(value)
 
-    @field_validator("reconnect_code")
+
+class InstructorParticipantUpdateRequest(BaseModel):
+    """Payload for PATCH /api/v1/instructor/participants/{participant_id}."""
+
+    display_name: str | None = None
+    project_id: int | None = Field(default=None, ge=1)
+    project_identifier: str | None = None
+    project_name: str | None = None
+
+    @field_validator("display_name")
     @classmethod
-    def _validate_code(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not _RECONNECT_CODE_RE.match(cleaned):
-            raise ValueError("reconnect_code must be a 6-digit numeric code.")
-        return cleaned
+    def _clean_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _validate_display_name(value)
 
 
 class OpenProjectBootstrapConfig(BaseModel):
-    """OpenProject 18 connection and assigned project parameters."""
+    """OpenProject 18 connection and assigned project metadata (strictly no API key)."""
 
     base_url: str
     mcp_path: str = "/mcp"
     mcp_url: str
     mcp_transport: Literal["streamable_http", "sse"] = "streamable_http"
-    api_key: str
     project_id: int
     project_identifier: str
     project_name: str
@@ -97,7 +103,7 @@ class ClientBootstrapResponse(BaseModel):
 
 
 class ClientSessionResponse(ClientBootstrapResponse):
-    """Response for register/reconnect including bearer session_token."""
+    """Response for client login including bearer session_token (no OpenProject API key)."""
 
     session_token: str
 
@@ -120,21 +126,6 @@ class InstructorTaskToggleRequest(BaseModel):
     """Payload for PATCH /api/v1/instructor/tasks/{task_id}."""
 
     unlocked: bool
-
-
-class InstructorSettingsPatchRequest(BaseModel):
-    """Payload for PATCH /api/v1/instructor/settings."""
-
-    registration_open: bool | None = None
-
-
-class InstructorReconnectCodeResponse(BaseModel):
-    """Response when generating a 6-digit reconnect code."""
-
-    participant_id: int
-    display_name: str
-    reconnect_code: str
-    expires_at: datetime
 
 
 class InstructorSeedRequest(BaseModel):
@@ -161,6 +152,8 @@ class ParticipantMatrixEntry(BaseModel):
     display_name: str
     project_id: int
     project_identifier: str
+    project_name: str = ""
+    has_active_session: bool = False
     task_statuses: dict[TaskId, RunStatus]
     selected_method: str | None = None
     total_effort_days: float | None = None
@@ -170,6 +163,5 @@ class ParticipantMatrixEntry(BaseModel):
 class InstructorDashboardResponse(BaseModel):
     """Aggregated payload for GET /api/v1/instructor/dashboard."""
 
-    registration_open: bool
     unlocked_tasks: list[TaskId]
     participants: list[ParticipantMatrixEntry]

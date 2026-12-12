@@ -20,7 +20,7 @@ def _make_instructor_client(tmp_path: Path) -> tuple[TestClient, ServerDatabase,
         instructor_username="instructor",
         instructor_password_hash=hash_password("secret-pw", iterations=1_000),
         session_secret_key="instructor-ui-secret",
-        server_db_path=tmp_path / "server.sqlite",
+        data_dir=tmp_path,
     )
     db = ServerDatabase(settings.server_db_path)
     bus = SSEBroadcaster()
@@ -33,7 +33,9 @@ def _make_instructor_client(tmp_path: Path) -> tuple[TestClient, ServerDatabase,
     return TestClient(app), db, bus
 
 
-async def test_instructor_ui_login_unlock_reconnect_seed_and_delete(tmp_path: Path) -> None:
+async def test_instructor_ui_login_crud_unlock_reset_session_seed_and_delete(
+    tmp_path: Path,
+) -> None:
     client, db, bus = _make_instructor_client(tmp_path)
 
     # Unauthenticated access redirects to login
@@ -58,11 +60,50 @@ async def test_instructor_ui_login_unlock_reconnect_seed_and_delete(tmp_path: Pa
     assert good.status_code == 200
     assert "Dozenten-Steuerung" in good.text
     assert 'class="ds-shell"' in good.text
+    assert "Registrierung" not in good.text
 
-    # Register a participant via API
-    reg = client.post("/api/v1/client/register", json={"display_name": "Ada Lovelace"})
-    assert reg.status_code == 200
-    pid = reg.json()["participant_id"]
+    # Create participant manually via UI form
+    created = client.post(
+        "/instructor/participants/create",
+        data={
+            "display_name": "Ada Lovelace",
+            "project_id": "42",
+            "project_identifier": "ws-ada",
+            "project_name": "Workshop Ada",
+        },
+    )
+    assert created.status_code == 200
+    assert "Ada Lovelace" in created.text
+    participants = db.list_participants()
+    assert len(participants) == 1
+    pid = participants[0].id
+
+    # Edit participant via UI form
+    edited = client.post(
+        f"/instructor/participants/{pid}/edit",
+        data={
+            "display_name": "Ada Byron",
+            "project_id": "43",
+            "project_identifier": "ws-ada-43",
+            "project_name": "Workshop Ada 43",
+        },
+    )
+    assert edited.status_code == 200
+    assert "Ada Byron" in edited.text
+    updated = db.get_participant_by_id(pid)
+    assert updated is not None
+    assert updated.project_id == 43
+
+    # Participant logs in -> active session -> instructor resets session
+    login_resp = client.post("/api/v1/client/login", json={"display_name": "Ada Byron"})
+    assert login_resp.status_code == 200
+    reset_page = client.post(f"/instructor/participants/{pid}/reset-session")
+    assert reset_page.status_code == 200
+    assert "Session für" in reset_page.text
+    assert "zurückgesetzt" in reset_page.text
+    after_reset = db.get_participant_by_id(pid)
+    assert after_reset is not None
+    assert after_reset.has_active_session is False
 
     # Toggle task 1A via UI form -> triggers SSE push
     async with bus.subscribe() as queue:
@@ -77,21 +118,6 @@ async def test_instructor_ui_login_unlock_reconnect_seed_and_delete(tmp_path: Pa
         assert ev.event == "task_unlocked"
         assert ev.task_id == "1A"
 
-    # Toggle registration closed
-    reg_toggle = client.post(
-        "/instructor/settings/registration",
-        data={"registration_open": "false"},
-        follow_redirects=True,
-    )
-    assert reg_toggle.status_code == 200
-    assert db.is_registration_open() is False
-
-    # Generate 6-digit reconnect code via UI
-    code_page = client.post(f"/instructor/participants/{pid}/reconnect-code")
-    assert code_page.status_code == 200
-    assert "Einmal-Reconnect-Code" in code_page.text
-    assert "Ada Lovelace" in code_page.text
-
     # Trigger Stage 2 seed via UI
     seed_page = client.post(
         "/instructor/seed",
@@ -101,7 +127,8 @@ async def test_instructor_ui_login_unlock_reconnect_seed_and_delete(tmp_path: Pa
     assert seed_page.status_code == 200
     assert "stage_2" in seed_page.text
 
-    # Delete confirmation dialog exists on dashboard and delete works
+    # Edit and delete confirmation dialogs exist on dashboard and delete works
+    assert f'id="edit-participant-{pid}"' in seed_page.text
     assert f'id="delete-participant-{pid}"' in seed_page.text
     assert 'class="ds-dialog"' in seed_page.text
 

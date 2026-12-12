@@ -1,10 +1,10 @@
-"""FastAPI workshop server application with self-registration, SSE, and instructor API."""
+"""FastAPI workshop server application with manual participant management, SSE, and API."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
@@ -17,14 +17,13 @@ from openproject_chain.domain.calendar_utils import compute_deadline_date
 from openproject_chain.schemas.api import (
     TASK_IDS,
     ClientBootstrapResponse,
-    ClientReconnectRequest,
-    ClientRegisterRequest,
+    ClientLoginRequest,
     ClientRunReportRequest,
     ClientSessionResponse,
     InstructorDashboardResponse,
-    InstructorReconnectCodeResponse,
+    InstructorParticipantCreateRequest,
+    InstructorParticipantUpdateRequest,
     InstructorSeedRequest,
-    InstructorSettingsPatchRequest,
     InstructorTaskToggleRequest,
     OpenProjectBootstrapConfig,
     ScenarioBootstrapConfig,
@@ -41,7 +40,6 @@ from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
     RateLimiter,
     create_instructor_session_token,
-    generate_reconnect_code,
     generate_session_token,
     hash_token,
     verify_instructor_session_token,
@@ -68,7 +66,6 @@ def _build_bootstrap_response(
         settings.scenario_current_date,
         settings.remaining_workdays,
     )
-    client_api_key = settings.openproject_client_api_key or settings.openproject_admin_api_key
     return ClientBootstrapResponse(
         participant_id=participant.id,
         display_name=participant.display_name,
@@ -77,7 +74,6 @@ def _build_bootstrap_response(
             mcp_path=settings.openproject_mcp_path,
             mcp_url=settings.openproject_mcp_url,
             mcp_transport=settings.mcp_server_transport,
-            api_key=client_api_key,
             project_id=participant.project_id,
             project_identifier=participant.project_identifier,
             project_name=participant.project_name,
@@ -162,76 +158,43 @@ def create_server_app(
         """Return service health status."""
         return {"status": "ok", "service": "server", "version": __version__}
 
-    @fastapi_app.post("/api/v1/client/register", response_model=ClientSessionResponse)
-    def register_client(
-        body: ClientRegisterRequest,
+    @fastapi_app.post("/api/v1/client/login", response_model=ClientSessionResponse)
+    def login_client(
+        body: ClientLoginRequest,
         request: Request,
     ) -> ClientSessionResponse:
-        """Self-register a participant by display_name and provision an OpenProject project."""
-        _enforce_rate_limit(request, "register")
-        if not db.is_registration_open():
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Registration is currently closed by the instructor.",
-            )
-        if db.display_name_exists(body.display_name):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Display name {body.display_name!r} is already taken.",
-            )
-
-        try:
-            project = prov.provision_project(body.display_name, db)
-        except Exception as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"Project provisioning failed: {exc}",
-            ) from exc
-
-        raw_token = generate_session_token()
-        token_digest = hash_token(raw_token)
-        try:
-            participant = db.create_participant(
-                display_name=body.display_name,
-                session_token_hash=token_digest,
-                project_id=project.project_id,
-                project_identifier=project.project_identifier,
-                project_name=project.project_name,
-            )
-        except DuplicateDisplayNameError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=str(exc),
-            ) from exc
-
-        if cfg.project_assignment_mode == "pool":
-            db.bind_pool_project(project.project_id, participant.id)
-
-        bootstrap = _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
-        return ClientSessionResponse(
-            **bootstrap.model_dump(),
-            session_token=raw_token,
-        )
-
-    @fastapi_app.post("/api/v1/client/reconnect", response_model=ClientSessionResponse)
-    def reconnect_client(
-        body: ClientReconnectRequest,
-        request: Request,
-    ) -> ClientSessionResponse:
-        """Reconnect an existing participant using a 6-digit one-time reconnect code."""
-        _enforce_rate_limit(request, "reconnect")
-        raw_token = generate_session_token()
-        participant = db.redeem_reconnect_code(
-            display_name=body.display_name,
-            code_hash=hash_token(body.reconnect_code),
-            new_session_token_hash=hash_token(raw_token),
-        )
+        """Authenticate a pre-created participant by display_name (case-insensitive)."""
+        _enforce_rate_limit(request, "login")
+        participant = db.get_participant_by_display_name(body.display_name)
         if participant is None:
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid, used, or expired reconnect code.",
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=(
+                    "Teilnehmer nicht gefunden – bitte exakt den vom Dozenten angelegten "
+                    "Namen eingeben"
+                ),
             )
-        bootstrap = _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
+        if participant.has_active_session:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Für diesen Teilnehmer ist bereits eine aktive Session vorhanden – "
+                    "bei Gerätewechsel bitte den Dozenten bitten, die Session zurückzusetzen."
+                ),
+            )
+
+        raw_token = generate_session_token()
+        activated = db.activate_participant_session(participant.id, hash_token(raw_token))
+        if activated is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Für diesen Teilnehmer ist bereits eine aktive Session vorhanden – "
+                    "bei Gerätewechsel bitte den Dozenten bitten, die Session zurückzusetzen."
+                ),
+            )
+
+        bootstrap = _build_bootstrap_response(activated, cfg, db.get_unlocked_tasks())
         return ClientSessionResponse(
             **bootstrap.model_dump(),
             session_token=raw_token,
@@ -317,7 +280,7 @@ def create_server_app(
     def instructor_dashboard(
         _instructor: str = Depends(_require_instructor),
     ) -> InstructorDashboardResponse:
-        """Return live participant matrix, task states, settings, and plenary metrics."""
+        """Return live participant matrix, task states, and plenary metrics."""
         return db.build_dashboard_response()
 
     @fastapi_app.patch("/api/v1/instructor/tasks/{task_id}")
@@ -348,47 +311,78 @@ def create_server_app(
             "notified_clients": notified,
         }
 
-    @fastapi_app.patch("/api/v1/instructor/settings")
-    def update_settings(
-        body: InstructorSettingsPatchRequest,
-        _instructor: str = Depends(_require_instructor),
-    ) -> dict[str, bool]:
-        """Update global workshop settings such as registration_open."""
-        if body.registration_open is not None:
-            db.set_registration_open(body.registration_open)
-        return {"registration_open": db.is_registration_open()}
-
     @fastapi_app.post(
-        "/api/v1/instructor/participants/{participant_id}/reconnect-code",
-        response_model=InstructorReconnectCodeResponse,
+        "/api/v1/instructor/participants",
+        response_model=ParticipantRecord,
+        status_code=status.HTTP_201_CREATED,
     )
-    def create_reconnect_code_endpoint(
-        participant_id: int,
+    def create_participant_endpoint(
+        body: InstructorParticipantCreateRequest,
         _instructor: str = Depends(_require_instructor),
-    ) -> InstructorReconnectCodeResponse:
-        """Generate a 6-digit one-time reconnect code (TTL 10 minutes)."""
-        participant = db.get_participant_by_id(participant_id)
-        if participant is None:
+    ) -> ParticipantRecord:
+        """Manually create a participant and assign an OpenProject project ID."""
+        try:
+            return db.create_participant(
+                display_name=body.display_name,
+                project_id=body.project_id,
+                project_identifier=body.project_identifier,
+                project_name=body.project_name,
+            )
+        except DuplicateDisplayNameError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+
+    @fastapi_app.patch(
+        "/api/v1/instructor/participants/{participant_id}",
+        response_model=ParticipantRecord,
+    )
+    def update_participant_endpoint(
+        participant_id: int,
+        body: InstructorParticipantUpdateRequest,
+        _instructor: str = Depends(_require_instructor),
+    ) -> ParticipantRecord:
+        """Update a participant's display_name or OpenProject project assignment."""
+        try:
+            updated = db.update_participant(
+                participant_id,
+                display_name=body.display_name,
+                project_id=body.project_id,
+                project_identifier=body.project_identifier,
+                project_name=body.project_name,
+            )
+        except DuplicateDisplayNameError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from exc
+        if updated is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Participant {participant_id} not found.",
             )
-        code = generate_reconnect_code()
-        expires_at = datetime.now(UTC) + timedelta(minutes=10)
-        db.create_reconnect_code(participant_id, hash_token(code), expires_at)
-        return InstructorReconnectCodeResponse(
-            participant_id=participant.id,
-            display_name=participant.display_name,
-            reconnect_code=code,
-            expires_at=expires_at,
-        )
+        return updated
+
+    @fastapi_app.post("/api/v1/instructor/participants/{participant_id}/reset-session")
+    def reset_participant_session_endpoint(
+        participant_id: int,
+        _instructor: str = Depends(_require_instructor),
+    ) -> dict[str, Any]:
+        """Invalidate a participant's active session token for device switching."""
+        if not db.reset_participant_session(participant_id):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Participant {participant_id} not found.",
+            )
+        return {"reset": True, "participant_id": participant_id}
 
     @fastapi_app.delete("/api/v1/instructor/participants/{participant_id}")
     def delete_participant_endpoint(
         participant_id: int,
         _instructor: str = Depends(_require_instructor),
     ) -> dict[str, Any]:
-        """Delete a test participant account."""
+        """Delete a participant account."""
         deleted = db.delete_participant(participant_id)
         if not deleted:
             raise HTTPException(

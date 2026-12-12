@@ -10,12 +10,12 @@ from pydantic import ValidationError
 from openproject_chain.schemas import (
     AlternativeMethodChoice,
     ChangeProposal,
-    ClientReconnectRequest,
-    ClientRegisterRequest,
+    ClientLoginRequest,
     ClientRunReportRequest,
     FeedbackAnalysisResult,
     InstructorDashboardResponse,
-    InstructorReconnectCodeResponse,
+    InstructorParticipantCreateRequest,
+    InstructorParticipantUpdateRequest,
     OpenProjectBootstrapConfig,
     ParticipantMatrixEntry,
     PlannedWorkPackage,
@@ -146,32 +146,31 @@ def test_project_plan_model() -> None:
     assert plan.work_packages[0].work_package_type == "Milestone"
 
 
-def test_api_register_and_reconnect_validation() -> None:
-    reg = ClientRegisterRequest(display_name="  Ada Lovelace  ")
-    assert reg.display_name == "Ada Lovelace"
-
-    rec = ClientReconnectRequest(display_name="  Ada ", reconnect_code=" 123456 ")
-    assert rec.display_name == "Ada"
-    assert rec.reconnect_code == "123456"
+def test_api_login_and_participant_validation() -> None:
+    login = ClientLoginRequest(display_name="  Ada Lovelace  ")
+    assert login.display_name == "Ada Lovelace"
 
     for bad_name in ["A", "x" * 41, "Ada\nLovelace", "Ada\x00"]:
         with pytest.raises(ValidationError):
-            ClientRegisterRequest(display_name=bad_name)
+            ClientLoginRequest(display_name=bad_name)
 
-    for bad_code in ["12345", "1234567", "12ab56"]:
-        with pytest.raises(ValidationError):
-            ClientReconnectRequest(display_name="Ada", reconnect_code=bad_code)
+    create_req = InstructorParticipantCreateRequest(display_name="  Grace  ", project_id=42)
+    assert create_req.display_name == "Grace"
+    assert create_req.project_id == 42
+
+    update_req = InstructorParticipantUpdateRequest(project_id=43)
+    assert update_req.project_id == 43
 
 
 def test_api_dashboard_and_sse_models() -> None:
     op_cfg = OpenProjectBootstrapConfig(
         base_url="https://op.example.com",
         mcp_url="https://op.example.com/mcp",
-        api_key="secret",
         project_id=42,
         project_identifier="ws-ada",
         project_name="Workshop Ada",
     )
+    assert "api_key" not in OpenProjectBootstrapConfig.model_fields
     sc_cfg = ScenarioBootstrapConfig(
         current_date=date(2026, 11, 2),
         remaining_workdays=30,
@@ -203,7 +202,6 @@ def test_api_dashboard_and_sse_models() -> None:
     assert sse.event == "task_unlocked"
 
     dash = InstructorDashboardResponse(
-        registration_open=True,
         unlocked_tasks=["1A"],
         participants=[
             ParticipantMatrixEntry(
@@ -211,6 +209,7 @@ def test_api_dashboard_and_sse_models() -> None:
                 display_name="Ada",
                 project_id=42,
                 project_identifier="ws-ada",
+                has_active_session=False,
                 task_statuses={
                     "1A": "ready",
                     "1B": "locked",
@@ -222,11 +221,3 @@ def test_api_dashboard_and_sse_models() -> None:
         ],
     )
     assert len(dash.participants) == 1
-
-    code_resp = InstructorReconnectCodeResponse(
-        participant_id=1,
-        display_name="Ada",
-        reconnect_code="654321",
-        expires_at=datetime.now(UTC),
-    )
-    assert code_resp.reconnect_code == "654321"
