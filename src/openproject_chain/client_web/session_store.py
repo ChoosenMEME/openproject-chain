@@ -57,7 +57,9 @@ def resolve_effective_api_key(
     """Return (api_key, source) with priority: local client_session.json > OPENPROJECT_API_KEY."""
     if session is not None and session.openproject_api_key.strip():
         return session.openproject_api_key.strip(), "session"
-    env_val = settings.openproject_api_key.strip() or os.environ.get("OPENPROJECT_API_KEY", "").strip()
+    env_val = (
+        settings.openproject_api_key.strip() or os.environ.get("OPENPROJECT_API_KEY", "").strip()
+    )
     if env_val:
         return env_val, "env"
     return "", "none"

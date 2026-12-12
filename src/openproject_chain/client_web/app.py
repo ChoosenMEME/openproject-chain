@@ -695,9 +695,7 @@ def create_client_app(
             )
         await _report_best_effort(session, ClientRunReportRequest(task_id="1A", status="running"))
         try:
-            result = await runner.run_1a(
-                bootstrap, cfg, openproject_api_key=effective_key
-            )
+            result = await runner.run_1a(bootstrap, cfg, openproject_api_key=effective_key)
             await _report_best_effort(
                 session,
                 ClientRunReportRequest(
@@ -778,9 +776,7 @@ def create_client_app(
             )
         await _report_best_effort(session, ClientRunReportRequest(task_id="1B", status="running"))
         try:
-            result = await runner.run_1b(
-                bootstrap, cfg, openproject_api_key=effective_key
-            )
+            result = await runner.run_1b(bootstrap, cfg, openproject_api_key=effective_key)
             await _report_best_effort(
                 session,
                 ClientRunReportRequest(
@@ -859,9 +855,7 @@ def create_client_app(
             )
         await _report_best_effort(session, ClientRunReportRequest(task_id="2A", status="running"))
         try:
-            result = await runner.run_2a(
-                bootstrap, cfg, openproject_api_key=effective_key
-            )
+            result = await runner.run_2a(bootstrap, cfg, openproject_api_key=effective_key)
             await _report_best_effort(
                 session,
                 ClientRunReportRequest(

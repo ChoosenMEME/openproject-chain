@@ -295,7 +295,9 @@ class ServerDatabase:
         if existing is None:
             return None
 
-        new_display_name = display_name.strip() if display_name is not None else existing.display_name
+        new_display_name = (
+            display_name.strip() if display_name is not None else existing.display_name
+        )
         new_normalized = new_display_name.casefold()
         new_project_id = project_id if project_id is not None else existing.project_id
         new_identifier = (

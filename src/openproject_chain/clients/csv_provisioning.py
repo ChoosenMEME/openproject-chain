@@ -159,7 +159,9 @@ def parse_users_csv(path: Path) -> tuple[list[CsvUserSpec], list[str]]:
     for idx, row in enumerate(rows, start=2):
         missing_vals = [col for col in USERS_REQUIRED_COLUMNS if not row.get(col, "").strip()]
         if missing_vals:
-            errors.append(f"{path.name} Zeile {idx}: Leere Pflichtfelder ({', '.join(missing_vals)}).")
+            errors.append(
+                f"{path.name} Zeile {idx}: Leere Pflichtfelder ({', '.join(missing_vals)})."
+            )
             continue
 
         login = row["login"]
@@ -183,7 +185,8 @@ def parse_users_csv(path: Path) -> tuple[list[CsvUserSpec], list[str]]:
         raw_status = (row.get("status") or "active").lower()
         if raw_status not in {"active", "locked", "invited"}:
             errors.append(
-                f"{path.name} Zeile {idx}: Ungültiger status '{raw_status}' (active|locked|invited)."
+                f"{path.name} Zeile {idx}: Ungültiger status '{raw_status}' "
+                "(active|locked|invited)."
             )
             continue
 
@@ -474,7 +477,9 @@ def provision_from_csv(
         report.validation_errors.extend(p_errors)
 
     if sync_server_db and users_csv is None:
-        report.validation_errors.append("--sync-server-db erfordert --users-csv (für display_name).")
+        report.validation_errors.append(
+            "--sync-server-db erfordert --users-csv (für display_name)."
+        )
 
     if report.validation_errors:
         return report
@@ -559,15 +564,15 @@ def provision_from_csv(
                 continue
 
         existing_members = {
-            uid
+            principal_id
             for m in rest_client.list_memberships(proj_id)
-            if (uid := _href_id(m, "principal")) is not None
+            if (principal_id := _href_id(m, "principal")) is not None
         }
         for member in proj.members:
-            uid = user_id_by_login.get(member.member_login.casefold())
+            member_uid = user_id_by_login.get(member.member_login.casefold())
             role_id = roles_by_name.get(member.role.casefold())
             m_key = f"{proj.project_identifier}:{member.member_login}"
-            if uid is None:
+            if member_uid is None:
                 _add_action(report, "membership", m_key, "failed", "Benutzer-ID nicht gefunden")
                 continue
             if role_id is None:
@@ -575,12 +580,12 @@ def provision_from_csv(
                     report, "membership", m_key, "failed", f"Rolle '{member.role}' unbekannt"
                 )
                 continue
-            if uid in existing_members:
+            if member_uid in existing_members:
                 _add_action(report, "membership", m_key, "skipped", "Bereits Mitglied")
             else:
                 try:
-                    rest_client.create_membership(proj_id, uid, [role_id])
-                    existing_members.add(uid)
+                    rest_client.create_membership(proj_id, member_uid, [role_id])
+                    existing_members.add(member_uid)
                     _add_action(report, "membership", m_key, "created", f"Rolle={member.role}")
                 except Exception as exc:
                     _add_action(report, "membership", m_key, "failed", str(exc))
@@ -655,8 +660,8 @@ def provision_from_csv(
                 _add_action(report, "work_package", wp_key, "failed", str(exc))
 
         for wp in proj.work_packages:
-            wp_id = wp_id_by_ref.get(wp.wp_ref)
-            if wp_id is None:
+            src_wp_id = wp_id_by_ref.get(wp.wp_ref)
+            if src_wp_id is None:
                 continue
             for dep_ref in wp.depends_on:
                 dep_id = wp_id_by_ref.get(dep_ref)
@@ -665,7 +670,7 @@ def provision_from_csv(
                     _add_action(report, "relation", rel_key, "failed", "Ziel-WP nicht erstellt")
                     continue
                 try:
-                    rest_client.create_relation(wp_id, dep_id, "follows", project_id=proj_id)
+                    rest_client.create_relation(src_wp_id, dep_id, "follows", project_id=proj_id)
                     _add_action(report, "relation", rel_key, "created", "follows")
                 except httpx.HTTPStatusError as exc:
                     if exc.response.status_code == 422:
@@ -680,12 +685,12 @@ def provision_from_csv(
                 try:
                     existing_comments = {
                         str((act.get("comment") or {}).get("raw") or "").strip()
-                        for act in rest_client.list_comments(wp_id)
+                        for act in rest_client.list_comments(src_wp_id)
                     }
                     if wp.comment.strip() in existing_comments:
                         _add_action(report, "comment", c_key, "skipped", "Bereits vorhanden")
                     else:
-                        rest_client.create_comment(wp_id, wp.comment, project_id=proj_id)
+                        rest_client.create_comment(src_wp_id, wp.comment, project_id=proj_id)
                         _add_action(report, "comment", c_key, "created", "Kommentar gepostet")
                 except Exception as exc:
                     _add_action(report, "comment", c_key, "failed", str(exc))

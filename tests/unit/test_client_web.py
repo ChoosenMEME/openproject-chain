@@ -349,7 +349,9 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     assert 'type="password"' in home.text
 
     # 1b. Missing API key shows inline field error without calling server
-    missing_key = tc.post("/login", data={"display_name": "Ada Lovelace", "openproject_api_key": ""})
+    missing_key = tc.post(
+        "/login", data={"display_name": "Ada Lovelace", "openproject_api_key": ""}
+    )
     assert missing_key.status_code == 400
     assert 'id="api-key-error"' in missing_key.text
 
@@ -484,7 +486,9 @@ def test_personal_api_key_never_sent_to_server_and_settings_handles_401_403(
 
     op_transport = httpx.MockTransport(_op_handler)
 
-    def _real_checker(base_url: str, api_key: str, project_id: int | str) -> OpenProjectAccessStatus:
+    def _real_checker(
+        base_url: str, api_key: str, project_id: int | str
+    ) -> OpenProjectAccessStatus:
         return verify_openproject_access(base_url, api_key, project_id, transport=op_transport)
 
     client_settings = ClientSettings(
@@ -575,7 +579,9 @@ def test_api_key_priority_session_over_env_fallback(
     assert login_resp.headers["location"] == "/dashboard"
 
     # Session key overrides env key
-    loaded = LocalClientSession.model_validate_json(cfg.session_file_path.read_text(encoding="utf-8"))
+    loaded = LocalClientSession.model_validate_json(
+        cfg.session_file_path.read_text(encoding="utf-8")
+    )
     with_session_key = loaded.model_copy(update={"openproject_api_key": "ui-session-key"})
     key_sess, src_sess = resolve_effective_api_key(with_session_key, cfg)
     assert key_sess == "ui-session-key"

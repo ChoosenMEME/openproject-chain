@@ -38,7 +38,9 @@ class _FakeOpenProjectServer:
         method = request.method
 
         if method == "GET" and path == "/api/v3/users":
-            return httpx.Response(200, json={"total": len(self.users), "_embedded": {"elements": self.users}})
+            return httpx.Response(
+                200, json={"total": len(self.users), "_embedded": {"elements": self.users}}
+            )
 
         if method == "POST" and path == "/api/v3/users":
             body = json.loads(request.content)
@@ -68,9 +70,21 @@ class _FakeOpenProjectServer:
                     "total": 3,
                     "_embedded": {
                         "elements": [
-                            {"id": 1, "name": "New", "_links": {"self": {"href": "/api/v3/statuses/1"}}},
-                            {"id": 7, "name": "In progress", "_links": {"self": {"href": "/api/v3/statuses/7"}}},
-                            {"id": 12, "name": "Closed", "_links": {"self": {"href": "/api/v3/statuses/12"}}},
+                            {
+                                "id": 1,
+                                "name": "New",
+                                "_links": {"self": {"href": "/api/v3/statuses/1"}},
+                            },
+                            {
+                                "id": 7,
+                                "name": "In progress",
+                                "_links": {"self": {"href": "/api/v3/statuses/7"}},
+                            },
+                            {
+                                "id": 12,
+                                "name": "Closed",
+                                "_links": {"self": {"href": "/api/v3/statuses/12"}},
+                            },
                         ]
                     },
                 },
@@ -110,19 +124,35 @@ class _FakeOpenProjectServer:
                     "total": 2,
                     "_embedded": {
                         "elements": [
-                            {"id": 1, "name": "Task", "_links": {"self": {"href": "/api/v3/types/1"}}},
-                            {"id": 2, "name": "Milestone", "_links": {"self": {"href": "/api/v3/types/2"}}},
+                            {
+                                "id": 1,
+                                "name": "Task",
+                                "_links": {"self": {"href": "/api/v3/types/1"}},
+                            },
+                            {
+                                "id": 2,
+                                "name": "Milestone",
+                                "_links": {"self": {"href": "/api/v3/types/2"}},
+                            },
                         ]
                     },
                 },
             )
 
-        if method == "GET" and path.startswith("/api/v3/projects/") and path.endswith("/work_packages"):
+        if (
+            method == "GET"
+            and path.startswith("/api/v3/projects/")
+            and path.endswith("/work_packages")
+        ):
             pid = int(path.split("/")[4])
             wps = self.work_packages.get(pid, [])
             return httpx.Response(200, json={"total": len(wps), "_embedded": {"elements": wps}})
 
-        if method == "POST" and path.startswith("/api/v3/projects/") and path.endswith("/work_packages"):
+        if (
+            method == "POST"
+            and path.startswith("/api/v3/projects/")
+            and path.endswith("/work_packages")
+        ):
             pid = int(path.split("/")[4])
             body = json.loads(request.content)
             wp_id = self._alloc_id()
@@ -130,7 +160,11 @@ class _FakeOpenProjectServer:
             self.work_packages.setdefault(pid, []).append(wp)
             return httpx.Response(201, json=wp)
 
-        if method == "POST" and path.startswith("/api/v3/work_packages/") and path.endswith("/relations"):
+        if (
+            method == "POST"
+            and path.startswith("/api/v3/work_packages/")
+            and path.endswith("/relations")
+        ):
             from_id = int(path.split("/")[4])
             body = json.loads(request.content)
             to_id = int(str(body["_links"]["to"]["href"]).rsplit("/", 1)[-1])
@@ -140,12 +174,20 @@ class _FakeOpenProjectServer:
             self.relations.add(key)
             return httpx.Response(201, json={"id": self._alloc_id()})
 
-        if method == "GET" and path.startswith("/api/v3/work_packages/") and path.endswith("/activities"):
+        if (
+            method == "GET"
+            and path.startswith("/api/v3/work_packages/")
+            and path.endswith("/activities")
+        ):
             wp_id = int(path.split("/")[4])
             acts = self.comments.get(wp_id, [])
             return httpx.Response(200, json={"total": len(acts), "_embedded": {"elements": acts}})
 
-        if method == "POST" and path.startswith("/api/v3/work_packages/") and path.endswith("/activities"):
+        if (
+            method == "POST"
+            and path.startswith("/api/v3/work_packages/")
+            and path.endswith("/activities")
+        ):
             wp_id = int(path.split("/")[4])
             body = json.loads(request.content)
             act = {"id": self._alloc_id(), "comment": body["comment"]}
@@ -163,7 +205,9 @@ def test_example_csvs_dry_run_validates_cleanly() -> None:
     assert not u_errs
     assert len(users) == 2
 
-    projects, p_errs = parse_projects_csv(projects_csv, known_user_logins={u.login.casefold() for u in users})
+    projects, p_errs = parse_projects_csv(
+        projects_csv, known_user_logins={u.login.casefold() for u in users}
+    )
     assert not p_errs
     assert len(projects) == 2
     assert len(projects[0].work_packages) == 10

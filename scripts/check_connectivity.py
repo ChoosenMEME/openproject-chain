@@ -51,8 +51,7 @@ def main(
     server_settings = get_server_settings()
     client_settings = get_client_settings()
     api_key = (
-        client_settings.openproject_api_key.strip()
-        or server_settings.openproject_api_key.strip()
+        client_settings.openproject_api_key.strip() or server_settings.openproject_api_key.strip()
     )
 
     rows: list[tuple[str, bool, str]] = []
