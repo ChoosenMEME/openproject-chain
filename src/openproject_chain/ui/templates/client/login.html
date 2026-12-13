@@ -9,7 +9,7 @@
 <section class="ds-card opc-auth-card ds-stack">
   <div>
     <h1>Workshop-Anmeldung</h1>
-    <p class="muted">Melden Sie sich mit Ihrem vom Dozenten angelegten Anzeigenamen und Ihrem persönlichen OpenProject-API-Key an.</p>
+    <p class="muted">Wählen Sie bei der ersten Anmeldung Ihr vorbereitetes Projekt und legen Sie Ihren Anzeigenamen selbst fest. Ihren persönlichen OpenProject-API-Key können Sie anschließend in den lokalen Einstellungen hinterlegen.</p>
   </div>
 
   {% if error %}
@@ -21,7 +21,7 @@
 
   <form method="post" action="/login" class="ds-stack">
     <div class="ds-field">
-      <label for="display_name">Anzeigename (wie vom Dozenten angelegt)</label>
+      <label for="display_name">Ihr Anzeigename</label>
       <input
         id="display_name"
         name="display_name"
@@ -36,29 +36,19 @@
     </div>
 
     <div class="ds-field">
-      <label for="openproject_api_key">Persönlicher OpenProject-API-Key</label>
-      <input
-        id="openproject_api_key"
-        name="openproject_api_key"
-        type="password"
-        class="ds-input"
-        autocomplete="off"
-        placeholder="{% if has_env_api_key %}Optional (lokal über OPENPROJECT_API_KEY gesetzt){% else %}Zugriffstoken aus OpenProject → Mein Konto{% endif %}"
-        {% if api_key_error %}aria-invalid="true" aria-describedby="api-key-error"{% else %}aria-describedby="api-key-hint"{% endif %}
-        {% if not has_env_api_key %}required{% endif %}
-      >
-      {% if api_key_error %}
-      <span id="api-key-error" class="opc-error-text" role="alert">{{ api_key_error }}</span>
-      {% else %}
-      <span id="api-key-hint" class="opc-field-hint">
-        Wird ausschließlich lokal gespeichert und niemals an den Workshop-Server gesendet.
-      </span>
-      {% endif %}
+      <label for="project_id">OpenProject-Projekt</label>
+      <select id="project_id" name="project_id" class="ds-input" aria-describedby="project-hint">
+        <option value="">Bereits registriert? Ohne Projektauswahl anmelden</option>
+        {% for project in available_projects %}
+        <option value="{{ project.project_id }}" {% if selected_project_id == project.project_id %}selected{% endif %}>{{ project.project_name }} ({{ project.project_identifier }})</option>
+        {% endfor %}
+      </select>
+      <span id="project-hint" class="opc-field-hint">Wählen Sie Ihr Projekt nur beim ersten Mal. Bereits registrierte Teilnehmende geben nur ihren Anzeigenamen ein.</span>
     </div>
 
     <button type="submit" class="ds-btn ds-btn-primary">
       {{ icon("play") }}
-      <span>Anmelden &amp; Verbindung prüfen</span>
+      <span>Anmelden</span>
     </button>
   </form>
 </section>

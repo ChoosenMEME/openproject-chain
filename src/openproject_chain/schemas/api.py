@@ -30,9 +30,10 @@ def _validate_display_name(value: str) -> str:
 
 
 class ClientLoginRequest(BaseModel):
-    """Client login request payload using pre-created participant display_name."""
+    """Login with an existing name or claim a prepared project with a new name."""
 
     display_name: str
+    project_id: int | None = Field(default=None, ge=1)
 
     @field_validator("display_name")
     @classmethod
@@ -52,6 +53,14 @@ class InstructorParticipantCreateRequest(BaseModel):
     @classmethod
     def _clean_display_name(cls, value: str) -> str:
         return _validate_display_name(value)
+
+
+class AvailableProject(BaseModel):
+    """Prepared project that can be claimed during first client login."""
+
+    project_id: int
+    project_identifier: str
+    project_name: str
 
 
 class InstructorParticipantUpdateRequest(BaseModel):

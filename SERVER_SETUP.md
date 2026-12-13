@@ -100,6 +100,8 @@ Ohne Docker speichert der Server seine Datenbank standardmäßig unter `./data/s
 
 Das idempotente Provisionierungs-Skript `scripts/provision_from_csv.py` (auch als `openproject-chain provision-csv` verfügbar) legt Benutzer, Projekte, Projektmitgliedschaften, Arbeitspakete, Abhängigkeiten und Betreuerkommentare über den Server-Admin-`OPENPROJECT_API_KEY` in OpenProject 18 an – und übernimmt optional mit `--sync-server-db` die Zuordnung direkt in `server.sqlite`.
 
+Mit `--sync-server-db` entstehen vorbereitete Projektplätze. Teilnehmende wählen bei ihrer ersten Anmeldung einen freien Platz und legen ihren Anzeigenamen selbst fest. Der Platz kann nur einmal übernommen werden. Ein späterer CSV-Sync aktualisiert die Projektdaten, ohne den selbst gewählten Namen zu überschreiben. Alternativ können Sie Projektplätze im Instructor-Webinterface anlegen.
+
 ### Spaltenschema `users.csv` (Beispiel: `scripts/examples/users.example.csv`)
 
 | Spalte | Pflicht | Beschreibung |
@@ -109,7 +111,7 @@ Das idempotente Provisionierungs-Skript `scripts/provision_from_csv.py` (auch al
 | `last_name` | Ja | Nachname |
 | `email` | Ja | Eindeutige E-Mail-Adresse |
 | `password` | Ja | Initialpasswort in OpenProject |
-| `display_name` | Ja | Anzeigename für die Anmeldung im Client-Webinterface |
+| `display_name` | Ja | Vorläufiger Anzeigename für den vorbereiteten Projektplatz; Teilnehmende können bei der ersten Anmeldung einen eigenen wählen |
 | `admin` | Nein | `true` / `false` (Standard: `false`) |
 | `status` | Nein | `active`, `locked` oder `invited` (Standard: `active`) |
 | `language` | Nein | OpenProject-Sprache, standardmäßig `de`; muss in der Instanz aktiviert sein |
@@ -202,7 +204,8 @@ Unter **`/instructor/polls`** verwalten Sie Fragen mit Live-Auswertung. Daten li
 | Methode & Pfad | Auth | Zweck |
 |---|---|---|
 | `GET /health` | Offen | Health-Check |
-| `POST /api/v1/client/login` | Offen (Rate-Limit) | Login mit vorab angelegtem `display_name` (`404` unbekannt, `409` aktive Session); liefert `session_token` & Bootstrap (ohne OpenProject-API-Key) |
+| `GET /api/v1/client/available-projects` | Offen | Noch nicht übernommene Projektplätze für die Erstanmeldung |
+| `POST /api/v1/client/login` | Offen (Rate-Limit) | Erstanmeldung mit selbst gewähltem `display_name` und vorbereitetem `project_id` oder erneute Anmeldung mit bekanntem Namen; liefert `session_token` & Bootstrap (ohne OpenProject-API-Key) |
 | `GET /api/v1/client/bootstrap` | Client Bearer | Aktuelle Projekt-/Szenario-Parameter & `unlocked_tasks` |
 | `GET /api/v1/client/events` | Client Bearer | SSE-Stream für Live-Freischaltungen (`task_unlocked` / `task_locked`) |
 | `POST /api/v1/client/runs` | Client Bearer | Run-Status & Metriken für Matrix und Plenumsvergleich melden |

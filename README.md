@@ -10,8 +10,8 @@ Die Aufgaben 1A bis 2C mit Musterlösungen sind in [AUFGABEN_UND_LOESUNGEN.md](A
 
 ## 1. Voraussetzungen
 
-- Ihr persönlicher **Anzeigename** (vom Dozenten vorab im Workshop-Server angelegt)
-- Ihr persönlicher **OpenProject-API-Key** (siehe Abschnitt 3)
+- Ein **Anzeigename**, den Sie bei der Anmeldung selbst eingeben
+- Ihr persönlicher **OpenProject-API-Key** für die Aufgaben mit OpenProject-Zugriff (siehe Abschnitt 3)
 - Ein **LLM-API-Key** (OpenAI-kompatibler Endpunkt)
 - **Weg A (ohne Docker):** Python **3.12+** (`python --version`)
 - **Weg B (mit Docker):** Docker Desktop / Docker Engine inkl. Docker Compose
@@ -109,7 +109,7 @@ Jeder Teilnehmer arbeitet mit seinem **eigenen** OpenProject-API-Key (der Worksh
 1. Melden Sie sich im Browser in OpenProject 18 an.
 2. Klicken Sie oben rechts auf Ihr Profilbild → **Mein Konto** → **Zugriffstoken** (*Access tokens*).
 3. Erstellen Sie unter **API** einen neuen Token (`+ API`) und kopieren Sie ihn.
-4. Geben Sie den Key direkt bei der Anmeldung im Client-Webinterface ein (Priorität 1, gespeichert in `data/client_session.json`) oder setzen Sie ihn lokal in `.env.client` als `OPENPROJECT_API_KEY=...` (Priorität 2, hilfreich für reine CLI-Läufe).
+4. Melden Sie sich im Client zunächst mit Ihrem Anzeigenamen an. Hinterlegen und prüfen Sie den Key danach unter **Lokale Einstellungen** (Priorität 1, gespeichert in `data/client_session.json`) oder setzen Sie ihn lokal in `.env.client` als `OPENPROJECT_API_KEY=...` (Priorität 2, hilfreich für reine CLI-Läufe).
 
 > **Datenschutz:** Ihr persönlicher `OPENPROJECT_API_KEY` verbleibt ausschließlich lokal auf Ihrem Rechner, wird **niemals** an den Workshop-Server gesendet, erscheint nicht in Logs und wird nicht im LangGraph-State (`checkpoints.sqlite`) gespeichert.
 
@@ -119,8 +119,8 @@ Jeder Teilnehmer arbeitet mit seinem **eigenen** OpenProject-API-Key (der Worksh
 
 Nach dem Start unter `http://localhost:8080` stehen folgende Bereiche bereit:
 
-- **Workshop-Anmeldung (`/`)**: Anmeldung mit dem vom Dozenten angelegten **Anzeigenamen** (Groß-/Kleinschreibung wird ignoriert) und Ihrem persönlichen OpenProject-API-Key. Unmittelbar nach dem Login prüft der Client per OpenProject REST v3, ob Ihr Key Lese-/Schreibzugriff auf das zugewiesene Projekt hat.
-- **Lokale Einstellungen (`/settings`)**: Nachträgliches Ändern oder Prüfen Ihres persönlichen OpenProject-API-Keys (ohne Server-Übertragung), Verbindungs-Check gegen das zugewiesene Projekt sowie lokales Abmelden (`client_session.json` löschen).
+- **Workshop-Anmeldung (`/`)**: Beim ersten Mal ein vorbereitetes Projekt auswählen und den Anzeigenamen selbst festlegen. Danach genügt der gewählte Name (Groß-/Kleinschreibung wird ignoriert). Ein OpenProject-API-Key ist für die Anmeldung nicht nötig.
+- **Lokale Einstellungen (`/settings`)**: Nach der Anmeldung Ihren persönlichen OpenProject-API-Key eingeben, ändern oder prüfen (ohne Server-Übertragung), Verbindungs-Check gegen das zugewiesene Projekt sowie lokales Abmelden (`client_session.json` löschen). Aufgaben mit OpenProject-Zugriff erfordern einen gültigen Key.
 - **Dynamische Aufgaben-Navigation & SSE**: Sobald der Dozent eine Aufgabenstufe (`1A`–`2C`) freischaltet, werden die gesperrten Menüpunkte und Dashboard-Buttons live per Server-Sent Events (SSE) aktualisiert. Ist der Workshop-Server vorübergehend nicht erreichbar, greift der Offline-Cache (`client_state_cache.json`).
 - **Dark-/Light-Mode**: Umschalter im Header (Standard: Light Mode, persistent in `localStorage`).
 - **Übersicht (`/dashboard`)**: Zeigt Ihr zugewiesenes OpenProject-Projekt, die Szenario-Rahmendaten (aktuelles Datum, Planungsbudget, feste Abgabefrist) und den Freischaltungsstatus aller fünf Aufgaben.
@@ -159,8 +159,10 @@ Alle Aufgaben und Checks lassen sich auch direkt im Terminal ausführen. Bei der
   Führen Sie einmalig `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` aus oder rufen Sie direkt `.\.venv\Scripts\openproject-chain.exe ui` auf.
 - **Port `8080` bereits belegt:**
   Starten Sie mit anderem Port: `openproject-chain ui --port 8090` (oder setzen Sie `CLIENT_UI_PORT=8090`).
-- **„Teilnehmer nicht gefunden – bitte exakt den vom Dozenten angelegten Namen eingeben“ (HTTP `404`):**
-  Offene Selbstregistrierung ist deaktiviert. Prüfen Sie die Schreibweise Ihres Namens beim Dozenten.
+- **„Name unbekannt“ (HTTP `404`):**
+  Wählen Sie bei der ersten Anmeldung ein verfügbares Projekt aus. Bereits registrierte Teilnehmende geben ihren gewählten Namen ohne Projektauswahl ein.
+- **„Projekt ist nicht mehr verfügbar“ (HTTP `409`):**
+  Das Projekt wurde bereits übernommen. Bitten Sie den Dozenten, die Projektzuordnung zu prüfen.
 - **„Für diesen Teilnehmer ist bereits eine aktive Session vorhanden“ (HTTP `409`):**
   Bei einem Gerätewechsel oder falls Sie `data/client_session.json` gelöscht haben, bitten Sie den Dozenten im Instructor-UI auf **„Session zurücksetzen“** zu klicken.
 - **OpenProject-Authentifizierung fehlgeschlagen (HTTP `401`):**

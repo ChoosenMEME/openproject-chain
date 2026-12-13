@@ -29,6 +29,7 @@ from openproject_chain.config import ClientSettings, get_client_settings
 from openproject_chain.domain.plan_validator import validate_project_plan
 from openproject_chain.schemas.api import (
     TASK_IDS,
+    AvailableProject,
     ClientBootstrapResponse,
     ClientRunReportRequest,
     RunStatus,
@@ -397,20 +398,24 @@ def create_client_app(
 
     register_client_polls(fastapi_app, store, srv, templates, _base_ctx)
 
+    async def _available_login_projects() -> list[AvailableProject]:
+        with suppress(WorkshopServerError, httpx.HTTPError):
+            return await srv.available_projects()
+        return []
+
     @fastapi_app.get("/", response_class=HTMLResponse)
     async def root_page(request: Request) -> Response:
         session, bootstrap, _offline = await resolve_client_state(store, srv)
         if session is not None and bootstrap is not None:
             return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
-        _, env_source = resolve_effective_api_key(None, cfg)
         return templates.TemplateResponse(
             request,
             "client/login.html",
             {
                 "error": None,
-                "api_key_error": None,
                 "display_name": "",
-                "has_env_api_key": env_source == "env",
+                "available_projects": await _available_login_projects(),
+                "selected_project_id": None,
             },
         )
 
@@ -418,32 +423,12 @@ def create_client_app(
     async def login_submit(
         request: Request,
         display_name: str = Form(...),
-        openproject_api_key: str = Form(""),
+        project_id: int | None = Form(default=None),
     ) -> Response:
         cleaned = display_name.strip()
-        entered_key = openproject_api_key.strip()
-        _, env_source = resolve_effective_api_key(None, cfg)
-        has_env_key = env_source == "env"
-        effective_key = entered_key or (cfg.openproject_api_key.strip() if has_env_key else "")
-
-        if not effective_key:
-            return templates.TemplateResponse(
-                request,
-                "client/login.html",
-                {
-                    "error": None,
-                    "api_key_error": (
-                        "Bitte geben Sie Ihren persönlichen OpenProject-API-Key ein "
-                        "(oder setzen Sie lokal OPENPROJECT_API_KEY)."
-                    ),
-                    "display_name": cleaned,
-                    "has_env_api_key": has_env_key,
-                },
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
 
         try:
-            server_session = await srv.login(cleaned)
+            server_session = await srv.login(cleaned, project_id)
         except WorkshopServerError as exc:
             code = exc.status_code if exc.status_code in {404, 409, 429} else 400
             return templates.TemplateResponse(
@@ -451,9 +436,9 @@ def create_client_app(
                 "client/login.html",
                 {
                     "error": exc.detail,
-                    "api_key_error": None,
                     "display_name": cleaned,
-                    "has_env_api_key": has_env_key,
+                    "available_projects": await _available_login_projects(),
+                    "selected_project_id": project_id,
                 },
                 status_code=code,
             )
@@ -463,17 +448,14 @@ def create_client_app(
                 "client/login.html",
                 {
                     "error": f"Workshop-Server nicht erreichbar: {exc}",
-                    "api_key_error": None,
                     "display_name": cleaned,
-                    "has_env_api_key": has_env_key,
+                    "available_projects": [],
+                    "selected_project_id": project_id,
                 },
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        local_session = LocalClientSession(
-            **server_session.model_dump(),
-            openproject_api_key=entered_key,
-        )
+        local_session = LocalClientSession(**server_session.model_dump())
         store.save_session(local_session)
         bootstrap = ClientBootstrapResponse(
             participant_id=local_session.participant_id,
@@ -484,24 +466,7 @@ def create_client_app(
         )
         store.save_state_cache(bootstrap)
 
-        access_status = checker(
-            bootstrap.openproject.base_url,
-            effective_key,
-            bootstrap.openproject.project_id,
-        )
-        fastapi_app.state.latest_access_status = access_status
-        if not access_status.ok:
-            return templates.TemplateResponse(
-                request,
-                "client/settings.html",
-                {
-                    **_base_ctx(bootstrap, False, "settings", local_session),
-                    "api_key_error": f"{access_status.message} {access_status.hint}".strip(),
-                    "flash_message": None,
-                },
-                status_code=status.HTTP_400_BAD_REQUEST,
-            )
-
+        fastapi_app.state.latest_access_status = None
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
 
     @fastapi_app.post("/logout")

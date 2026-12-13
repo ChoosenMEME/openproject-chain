@@ -312,7 +312,7 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     )
     server_db = ServerDatabase(server_settings.server_db_path)
     server_db.create_participant(
-        display_name="Ada Lovelace",
+        display_name="Vorbereiteter Platz",
         project_id=1001,
         project_identifier="ws-ada",
         project_name="Workshop Ada",
@@ -340,41 +340,37 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     )
     tc = TestClient(client_app)
 
-    # 1. Initial visit shows centered login card with personal API key field
+    # 1. Initial visit only asks for a display name.
     home = tc.get("/")
     assert home.status_code == 200
     assert "Workshop-Anmeldung" in home.text
     assert 'name="display_name"' in home.text
-    assert 'name="openproject_api_key"' in home.text
-    assert 'type="password"' in home.text
+    assert 'name="project_id"' in home.text
+    assert "Workshop Ada" in home.text
+    assert 'name="openproject_api_key"' not in home.text
 
-    # 1b. Missing API key shows inline field error without calling server
-    missing_key = tc.post(
-        "/login", data={"display_name": "Ada Lovelace", "openproject_api_key": ""}
-    )
-    assert missing_key.status_code == 400
-    assert 'id="api-key-error"' in missing_key.text
-
-    # 1c. Unknown participant returns 404 from server
+    # 1b. Unknown participant returns 404 from server
     unknown_user = tc.post(
         "/login",
-        data={"display_name": "Unbekannt", "openproject_api_key": "ada-personal-secret"},
+        data={"display_name": "Unbekannt"},
     )
     assert unknown_user.status_code == 404
-    assert "Teilnehmer nicht gefunden" in unknown_user.text
+    assert "Name unbekannt" in unknown_user.text
 
-    # 2. Login persists session + personal key locally ONLY and shows locked tasks
+    # 2. A new name claims the prepared project without a key.
     reg = tc.post(
         "/login",
-        data={"display_name": "Ada Lovelace", "openproject_api_key": "ada-personal-secret"},
+        data={"display_name": "Ada Lovelace", "project_id": "1001"},
         follow_redirects=True,
     )
     assert reg.status_code == 200
     assert client_settings.session_file_path.is_file()
+    assert server_db.get_participant_by_display_name("Ada Lovelace") is not None
     assert client_settings.state_cache_path.is_file()
     session_raw = client_settings.session_file_path.read_text(encoding="utf-8")
-    assert "ada-personal-secret" in session_raw
+    assert '"openproject_api_key": ""' in session_raw
     assert "server-admin-secret" not in session_raw
+    assert "Kein persönlicher OpenProject-API-Key hinterlegt" in reg.text
     assert "Wartet auf Freischaltung durch Dozenten" in reg.text
 
     # Locked task POST returns 403
@@ -383,6 +379,16 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     # 3. Instructor unlocks all tasks -> client dashboard shows unlocked links
     for tid in ("1A", "1B", "2A", "2B", "2C"):
         server_db.set_task_unlocked(tid, True)
+
+    no_key_run = tc.post("/tasks/1a/run")
+    assert no_key_run.status_code == 400
+    assert "Kein persönlicher OpenProject-API-Key hinterlegt" in no_key_run.text
+
+    saved_key = tc.post(
+        "/settings/api-key", data={"openproject_api_key": "ada-personal-secret"}
+    )
+    assert saved_key.status_code == 200
+    assert "ada-personal-secret" in client_settings.session_file_path.read_text(encoding="utf-8")
 
     dash = tc.get("/dashboard")
     assert dash.status_code == 200
@@ -504,11 +510,12 @@ def test_personal_api_key_never_sent_to_server_and_settings_handles_401_403(
     )
     tc = TestClient(client_app)
 
-    # Login with invalid OpenProject key -> server login succeeds, redirects/renders /settings
-    resp_401 = tc.post(
-        "/login",
-        data={"display_name": "Grace Hopper", "openproject_api_key": "bad-key"},
-    )
+    # Login succeeds without a key; validation happens in local settings.
+    login = tc.post("/login", data={"display_name": "Grace Hopper"})
+    assert login.status_code == 200
+    assert "Kein persönlicher OpenProject-API-Key hinterlegt" in login.text
+
+    resp_401 = tc.post("/settings/api-key", data={"openproject_api_key": "bad-key"})
     assert resp_401.status_code == 400
     assert 'id="settings-api-key-error"' in resp_401.text
     assert "401" in resp_401.text

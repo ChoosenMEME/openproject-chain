@@ -111,7 +111,8 @@ def test_client_login_and_settings_templates_have_zero_inline_styles() -> None:
     for rel in ("client/login.html", "client/settings.html"):
         text = (TEMPLATES_DIR / rel).read_text(encoding="utf-8")
         assert 'style="' not in text, f"{rel} must not use inline style attributes"
-        assert 'type="password"' in text
+        if rel == "client/settings.html":
+            assert 'type="password"' in text
         assert 'class="ds-input"' in text
 
 

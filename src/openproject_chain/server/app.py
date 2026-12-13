@@ -16,6 +16,7 @@ from openproject_chain.config import ServerSettings, get_server_settings
 from openproject_chain.domain.calendar_utils import compute_deadline_date
 from openproject_chain.schemas.api import (
     TASK_IDS,
+    AvailableProject,
     ClientBootstrapResponse,
     ClientLoginRequest,
     ClientRunReportRequest,
@@ -33,6 +34,7 @@ from openproject_chain.schemas.api import (
 from openproject_chain.server.database import (
     DuplicateDisplayNameError,
     ParticipantRecord,
+    ProjectUnavailableError,
     ServerDatabase,
 )
 from openproject_chain.server.poll_routes import register_poll_api
@@ -167,21 +169,41 @@ def create_server_app(
         """Return service health status."""
         return {"status": "ok", "service": "server", "version": __version__}
 
+    @fastapi_app.get("/api/v1/client/available-projects", response_model=list[AvailableProject])
+    def available_client_projects() -> list[AvailableProject]:
+        """List prepared projects that can be claimed at first login."""
+        return db.list_available_projects()
+
     @fastapi_app.post("/api/v1/client/login", response_model=ClientSessionResponse)
     def login_client(
         body: ClientLoginRequest,
         request: Request,
     ) -> ClientSessionResponse:
-        """Authenticate a pre-created participant by display_name (case-insensitive)."""
+        """Log in by existing name or claim a prepared project with a chosen name."""
         _enforce_rate_limit(request, "login")
         participant = db.get_participant_by_display_name(body.display_name)
         if participant is None:
+            if body.project_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=(
+                        "Name unbekannt. Bitte ein verfügbares Projekt für die "
+                        "Registrierung wählen."
+                    ),
+                )
+            raw_token = generate_session_token()
+            try:
+                participant = db.claim_project(
+                    body.project_id, body.display_name, hash_token(raw_token)
+                )
+            except (ProjectUnavailableError, DuplicateDisplayNameError) as exc:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+            bootstrap = _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
+            return ClientSessionResponse(**bootstrap.model_dump(), session_token=raw_token)
+        if body.project_id is not None and body.project_id != participant.project_id:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=(
-                    "Teilnehmer nicht gefunden – bitte exakt den vom Dozenten angelegten "
-                    "Namen eingeben"
-                ),
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Dieser Anzeigename gehört zu einem anderen Projekt.",
             )
         if participant.has_active_session:
             raise HTTPException(

@@ -15,6 +15,7 @@ from openproject_chain.clients.openproject_mcp import AuthScheme
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
 from openproject_chain.config import ClientSettings
 from openproject_chain.schemas.api import (
+    AvailableProject,
     ClientBootstrapResponse,
     ClientLoginRequest,
     ClientRunReportRequest,
@@ -255,11 +256,23 @@ class WorkshopServerClient:
             transport=self._transport,
         )
 
-    async def login(self, display_name: str) -> ClientSessionResponse:
-        """Authenticate a pre-created participant by display_name (never sends API keys)."""
-        req = ClientLoginRequest(display_name=display_name)
+    async def available_projects(self) -> list[AvailableProject]:
+        """Fetch prepared projects for the first-login selector."""
         async with self._client() as client:
-            resp = await client.post("/api/v1/client/login", json=req.model_dump(mode="json"))
+            resp = await client.get("/api/v1/client/available-projects")
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
+        return [AvailableProject.model_validate(item) for item in resp.json()]
+
+    async def login(
+        self, display_name: str, project_id: int | None = None
+    ) -> ClientSessionResponse:
+        """Log in by name or claim a prepared project; never send API keys."""
+        req = ClientLoginRequest(display_name=display_name, project_id=project_id)
+        async with self._client() as client:
+            resp = await client.post(
+                "/api/v1/client/login", json=req.model_dump(mode="json", exclude_none=True)
+            )
         if resp.status_code >= 400:
             raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
         return ClientSessionResponse.model_validate(resp.json())

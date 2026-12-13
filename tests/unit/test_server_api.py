@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 from typing import Literal
 
@@ -58,16 +59,16 @@ def _make_test_client(
     return TestClient(app), db, prov
 
 
-def test_login_requires_precreated_participant_and_never_leaks_api_key(tmp_path: Path) -> None:
+def test_login_uses_prepared_projects_and_never_leaks_api_key(tmp_path: Path) -> None:
     client, db, _prov = _make_test_client(tmp_path)
 
     # 1. Unknown participant -> 404 and NO participant created in DB
     missing = client.post("/api/v1/client/login", json={"display_name": "Unknown User"})
     assert missing.status_code == 404
-    assert "Teilnehmer nicht gefunden" in missing.json()["detail"]
+    assert "Name unbekannt" in missing.json()["detail"]
     assert db.list_participants() == []
 
-    # 2. Removed self-registration & reconnect endpoints no longer exist
+    # 2. The old registration endpoint is unused; first login claims a project.
     assert client.post("/api/v1/client/register", json={"display_name": "Ada"}).status_code == 404
 
     # 3. Instructor creates participant manually
@@ -77,6 +78,15 @@ def test_login_requires_precreated_participant_and_never_leaks_api_key(tmp_path:
         project_identifier="ws-ada",
         project_name="Workshop Ada",
     )
+    projects = client.get("/api/v1/client/available-projects")
+    assert projects.status_code == 200
+    assert projects.json() == [
+        {
+            "project_id": 1001,
+            "project_identifier": "ws-ada",
+            "project_name": "Workshop Ada",
+        }
+    ]
 
     # 4. Case-insensitive login succeeds and NEVER returns server OPENPROJECT_API_KEY
     login = client.post("/api/v1/client/login", json={"display_name": "  ada lovelace  "})
@@ -89,6 +99,7 @@ def test_login_requires_precreated_participant_and_never_leaks_api_key(tmp_path:
     assert "server-admin-secret-key" not in login.text
     assert data["scenario"]["remaining_workdays"] == 30
     assert data["unlocked_tasks"] == []
+    assert client.get("/api/v1/client/available-projects").json() == []
 
     token = data["session_token"]
 
@@ -131,6 +142,89 @@ def test_login_requires_precreated_participant_and_never_leaks_api_key(tmp_path:
     )
     assert run_resp.status_code == 200
     assert run_resp.json()["run_status"] == "completed"
+
+
+def test_first_login_claims_project_with_chosen_name(tmp_path: Path) -> None:
+    client, db, _prov = _make_test_client(tmp_path)
+    placeholder = db.create_participant(
+        display_name="Platzhalter", project_id=1001, project_name="Mein Projekt"
+    )
+    db.create_participant(display_name="Andere Person", project_id=1002)
+
+    claim = client.post(
+        "/api/v1/client/login",
+        json={"display_name": "Eigener Name", "project_id": 1001},
+    )
+    assert claim.status_code == 200
+    assert claim.json()["display_name"] == "Eigener Name"
+    assert claim.json()["openproject"]["project_id"] == 1001
+    assert db.get_participant_by_id(placeholder.id).display_name == "Eigener Name"  # type: ignore[union-attr]
+    assert len(db.list_participants()) == 2
+    synced, sync_status = db.upsert_participant(
+        display_name="Platzhalter", project_id=1001, project_name="Aktualisiertes Projekt"
+    )
+    assert sync_status == "updated"
+    assert synced.id == placeholder.id
+    assert synced.display_name == "Eigener Name"
+    assert synced.project_name == "Aktualisiertes Projekt"
+    assert len(db.list_participants()) == 2
+    assert [p["project_id"] for p in client.get("/api/v1/client/available-projects").json()] == [
+        1002
+    ]
+
+    duplicate = client.post(
+        "/api/v1/client/login",
+        json={"display_name": "Noch jemand", "project_id": 1001},
+    )
+    assert duplicate.status_code == 409
+    wrong_project = client.post(
+        "/api/v1/client/login",
+        json={"display_name": "Eigener Name", "project_id": 1002},
+    )
+    assert wrong_project.status_code == 409
+
+    assert db.reset_participant_session(placeholder.id)
+    assert [p["project_id"] for p in client.get("/api/v1/client/available-projects").json()] == [
+        1002
+    ]
+    again = client.post("/api/v1/client/login", json={"display_name": "eigener name"})
+    assert again.status_code == 200
+    assert again.json()["participant_id"] == placeholder.id
+
+
+def test_existing_database_migrates_claim_state(tmp_path: Path) -> None:
+    db_path = tmp_path / "server.sqlite"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE participants (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                display_name TEXT NOT NULL,
+                display_name_normalized TEXT NOT NULL UNIQUE,
+                session_token_hash TEXT UNIQUE,
+                project_id INTEGER NOT NULL,
+                project_identifier TEXT NOT NULL,
+                project_name TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.executemany(
+            """
+            INSERT INTO participants
+            (display_name, display_name_normalized, session_token_hash, project_id,
+             project_identifier, project_name, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("Aktiv", "aktiv", "token-hash", 1, "ws-aktiv", "Aktiv", "2026-01-01"),
+                ("Frei", "frei", None, 2, "ws-frei", "Frei", "2026-01-01"),
+            ],
+        )
+    db = ServerDatabase(db_path)
+    assert [p.project_id for p in db.list_available_projects()] == [2]
+    assert db.reset_participant_session(1)
+    assert [p.project_id for p in db.list_available_projects()] == [2]
 
 
 def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Path) -> None:

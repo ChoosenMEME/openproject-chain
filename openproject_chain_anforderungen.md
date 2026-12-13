@@ -19,7 +19,7 @@
 
 `OpenProject-Chain` vermittelt praktisch KI-Agenten, LangChain und LangGraph anhand eines durchgängigen Projektmanagementszenarios. Das System besteht aus drei Komponenten:
 
-1. **Zentraler Workshop-Server (`https://dswvi.dynv6.net`):** Stellt das Instructor-Webinterface bereit, verwaltet vorab angelegte Teilnehmer und deren OpenProject-Projektzuweisungen manuell (oder per CSV-Sync), schaltet Aufgaben (`1A`–`2C`) live per SSE frei, liefert OpenProject-Basis- und Szenario-Parameter per Bootstrap (strikt ohne API-Keys) an Clients aus und steuert OpenProject-Szenarien.
+1. **Zentraler Workshop-Server (`https://dswvi.dynv6.net`):** Stellt das Instructor-Webinterface bereit, verwaltet vorbereitete OpenProject-Projektplätze und selbst gewählte Teilnehmernamen, schaltet Aufgaben (`1A`–`2C`) live per SSE frei, liefert OpenProject-Basis- und Szenario-Parameter per Bootstrap (strikt ohne API-Keys) an Clients aus und steuert OpenProject-Szenarien.
 2. **Lokaler Client (`http://localhost:8080`):** Läuft lokal beim Teilnehmer (mit Python `venv` oder Docker), nutzt ausschließlich den persönlichen OpenProject-API-Key des Teilnehmers, führt die Python-Workflows (`1A`–`2C`) aus, persistiert SQLite-Checkpoints und Side-Effect-Logs lokal und bietet ein Client-Webinterface (zusätzlich zur CLI).
 3. **Externes OpenProject 18:** Läuft unabhängig unter eigener `OPENPROJECT_BASE_URL` (nicht unter `dswvi.dynv6.net`).
 
@@ -36,12 +36,12 @@
 
 ## 2. Client-Server-Architektur, Webinterfaces & Authentifizierung
 
-### 2.1 Manueller Teilnehmer-Login & persönlicher OpenProject-API-Key
+### 2.1 Teilnehmer-Selbstregistrierung & persönlicher OpenProject-API-Key
 
-1. **Erster Aufruf (`http://localhost:8080`):** Existiert `DATA_DIR/client_session.json` nicht, zeigt das Client-UI eine zentrierte `.ds-card` mit zwei `.ds-field`-Eingaben: **Anzeigename** (`display_name`, wie vom Dozenten angelegt) und **Persönlicher OpenProject-API-Key** (`type="password"`, alternativ lokaler Fallback über `OPENPROJECT_API_KEY`).
-2. **Anmeldung:** `POST https://dswvi.dynv6.net/api/v1/client/login` sendet ausschließlich `{"display_name": "..."}` (niemals den OpenProject-API-Key).
-3. **Server-Verarbeitung:** Case-insensitiver Abgleich auf vorab angelegte Teilnehmer. Existiert der Name nicht, antwortet der Server mit HTTP `404` (*„Teilnehmer nicht gefunden – bitte exakt den vom Dozenten angelegten Namen eingeben“*). Bei bereits aktiver Session liefert der Server HTTP `409` mit Hinweis auf den Session-Reset durch den Dozenten. Bei Erfolg werden `session_token` (Bearer), `openproject` (ohne API-Key), `scenario` und `unlocked_tasks` zurückgegeben.
-4. **Lokale Persistenz & Verbindungsprüfung:** `session_token`, Bootstrap-Daten und der persönliche `openproject_api_key` werden ausschließlich lokal in `DATA_DIR/client_session.json` gespeichert. Direkt nach dem Login (und vor Task-Runs) prüft der Client per REST v3 Zugriff auf die zugewiesene `project_id` und zeigt bei `401`/`403` eine klare Fehlermeldung unter dem Key-Feld unter `/settings`.
+1. **Erster Aufruf (`http://localhost:8080`):** Existiert `DATA_DIR/client_session.json` nicht, zeigt das Client-UI eine zentrierte `.ds-card` mit **Anzeigename** und einer Auswahl noch freier, vorbereiteter Projekte. Der OpenProject-API-Key wird hier nicht benötigt.
+2. **Anmeldung:** `POST https://dswvi.dynv6.net/api/v1/client/login` sendet `{"display_name": "...", "project_id": 123}` für die Erstanmeldung oder nur den bekannten Namen bei der erneuten Anmeldung. Der persönliche OpenProject-API-Key wird nie an den Workshop-Server gesendet.
+3. **Server-Verarbeitung:** Ein neuer Name übernimmt atomar einen noch freien Projektplatz. Bereits bekannte Namen werden case-insensitiv angemeldet. Ein vergebenes Projekt oder eine aktive Session liefert HTTP `409`. Bei Erfolg werden `session_token` (Bearer), `openproject` (ohne API-Key), `scenario` und `unlocked_tasks` zurückgegeben.
+4. **Lokale Persistenz & Verbindungsprüfung:** `session_token` und Bootstrap-Daten werden lokal in `DATA_DIR/client_session.json` gespeichert. Den persönlichen `openproject_api_key` tragen Teilnehmende später unter `/settings` ein; er bleibt lokal. Vor Task-Runs prüft der Client per REST v3 Zugriff auf die zugewiesene `project_id` und zeigt bei `401`/`403` eine klare Fehlermeldung unter `/settings`.
 5. **Folgeaufrufe:** Authentifizierung am Workshop-Server per `Authorization: Bearer <session_token>`.
 6. **Gerätewechsel:** Der Dozent setzt im Instructor-UI die aktive Session des Teilnehmers zurück (`session_token_hash = NULL`), sodass eine erneute Anmeldung auf einem neuen Gerät möglich ist.
 
@@ -71,7 +71,8 @@ Identische `.ds-shell`-Struktur mit `.ds-sidebar` (Aufgaben-Navigation + Link au
 
 | Methode & Pfad | Auth | Funktion |
 | :--- | :--- | :--- |
-| `POST /api/v1/client/login` | Offen (Rate-Limit) | Login mit vorab angelegtem `display_name` (`404` unbekannt, `409` aktive Session); liefert `session_token`, OpenProject-18-Basisdaten (ohne API-Key), Szenario-Parameter & `unlocked_tasks` |
+| `GET /api/v1/client/available-projects` | Offen | Noch freie, vorbereitete Projekte für die Erstanmeldung |
+| `POST /api/v1/client/login` | Offen (Rate-Limit) | Selbst gewählten `display_name` mit freiem `project_id` registrieren oder mit bekanntem Namen anmelden; liefert `session_token`, OpenProject-18-Basisdaten (ohne API-Key), Szenario-Parameter & `unlocked_tasks` |
 | `GET /api/v1/client/bootstrap` | Bearer | Liefert aktuelle OpenProject-18-Config (ohne API-Key), Szenario-Parameter & `unlocked_tasks` |
 | `GET /api/v1/client/events` | Bearer | SSE-Stream (`task_unlocked`, `task_locked`, `announcement`) |
 | `POST /api/v1/client/runs` | Bearer | Meldet Run-Status, Validierung, Methode, Aufwand, Puffer & Dauer |
@@ -321,7 +322,7 @@ Arbeite die folgenden Meilensteine **strikt sequenziell** ab. Führe nach jedem 
 1. **CI/CD & GHCR:** `.github/workflows/ci.yml` und `docker-publish.yml` sind syntaktisch valide; `ruff` und `pytest tests/unit` laufen grün; beide Images (`server` & `client`) lassen sich bauen und für `ghcr.io` taggen.
 2. **Git-Historie:** Saubere, inkrementelle Commits entlang der 9 Meilensteine (kein Monolith-Commit).
 3. **Designsystem & Barrierefreiheit (`DESIGN.md`):** Beide Webinterfaces nutzen zentral `design.css` (Sand & Burgundy, Light Mode Default + persistenter Dark Mode), keine Inline-Hexfarben oder Fremd-Frameworks, keine Emojis als Funktionssymbole; geprüft für Desktop (1440 px), Tablet (768 px), Mobil (390/320 px), Tastaturbedienung, Dialog-Fokus und WCAG 2.2 AA Kontraste.
-4. **Client-Server & Login:** Client startet mit minimaler `.env.client` (ohne Docker oder mit Docker), meldet sich mit vorab angelegtem Anzeigenamen an `https://dswvi.dynv6.net` an, nutzt ausschließlich den eigenen persönlichen OpenProject-API-Key und persistiert die Session lokal in `DATA_DIR/client_session.json`.
+4. **Client-Server & Login:** Client startet mit minimaler `.env.client` (ohne Docker oder mit Docker), übernimmt mit selbst gewähltem Namen einen vorbereiteten Projektplatz, hinterlegt den eigenen persönlichen OpenProject-API-Key später lokal und persistiert die Session in `DATA_DIR/client_session.json`.
 5. **Progressive Unlock (SSE):** Freischalten einer Aufgabe im Instructor-UI entsperrt diese binnen 1 Sekunde im Client-UI; Offline-Fallback greift bei Server-Ausfall.
 6. **OpenProject-18-MCP & Seeding:** `Stage 1` erzeugt reproduzierbar 16 Arbeitspakete, Relationen und Kommentare; `Stage 2` ergänzt den Eskalationskommentar. Schreibzugriffe außerhalb der eigenen `project_id` werfen `PermissionError`.
 7. **Aufgabe 1A & 1B:** 1A nutzt MCP autonom ohne LangChain; 1B nutzt programmatisches MCP + LCEL + Pydantic + fachliche Validierung (`CREATE`, `UPDATE`, `IGNORE`, Warnung bei `WP-03`). Die Vorschläge richten sich nach den tatsächlich vorhandenen Kommentaren.
