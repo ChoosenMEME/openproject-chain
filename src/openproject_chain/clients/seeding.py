@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from typing import Any, Literal
 
@@ -17,8 +16,7 @@ from openproject_chain.domain.calendar_utils import (
     hours_to_iso8601,
     next_workday,
 )
-
-_WP_REF_RE = re.compile(r"\b(WP-\d+)\b")
+from openproject_chain.domain.work_package_refs import add_ref_marker, extract_ref
 
 
 class WorkPackageSeedSpec(BaseModel):
@@ -338,7 +336,8 @@ def seed_stage_1(
     for spec in STAGE_1_WORK_PACKAGES:
         start_date, due_date = schedule[spec.ref_id]
         payload: dict[str, Any] = {
-            "subject": f"[{spec.ref_id}] {spec.title}",
+            "subject": spec.title,
+            "description": {"format": "markdown", "raw": add_ref_marker("", spec.ref_id)},
             "estimatedTime": hours_to_iso8601(spec.effort_days * hours_per_workday),
             "_links": {
                 "type": {"href": f"/api/v3/types/{type_ids[spec.work_package_type]}"},
@@ -399,9 +398,15 @@ def seed_stage_2(
     for wp in work_packages:
         wp_id = wp.get("id")
         subject = str(wp.get("subject") or "")
-        match = _WP_REF_RE.search(subject)
-        if match is not None and isinstance(wp_id, int):
-            wp_ids[match.group(1)] = wp_id
+        description_field = wp.get("description")
+        description = (
+            str(description_field.get("raw") or "")
+            if isinstance(description_field, dict)
+            else str(description_field or "")
+        )
+        ref_id = extract_ref(subject, description)
+        if ref_id is not None and isinstance(wp_id, int):
+            wp_ids[ref_id] = wp_id
 
     target_wp_id = wp_ids.get(STAGE_2_ESCALATION_COMMENT.ref_id)
     if target_wp_id is None:

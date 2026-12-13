@@ -140,6 +140,8 @@ Jedes Projekt steht genau einmal in dieser Datei. Die Arbeitspakete liegen separ
 | `depends_on` | Ja | Vorgänger-Ref(s), z. B. `WP-01` oder `WP-01;WP-02` (leer falls ohne Vorgänger) |
 | `comment` | Ja | Optionaler initialer Betreuerkommentar (kann leer sein; mehrere kommentierte AP pro Person sind möglich) |
 
+Die `wp_ref` bleibt als technische Referenz in der AP-Beschreibung erhalten. Der sichtbare Titel (`wp_title`) enthält kein `[WP-XX]`-Präfix.
+
 Im Workshop ist `WP-11` der abgeschlossene Meilenstein **„Antrag eingereicht“** am 07.12.2026. `WP-12` bildet die Genehmigungswoche vom 08.12. bis 14.12.2026 ohne Arbeitsaufwand ab. `WP-13` prüft Datenzugang und Quellenlage; `WP-14` bis `WP-16` sind Kontrollmeilensteine für Methodik, Auswertung und Abgabefassung. Die CSV-Provisionierung setzt den Abgabemeilenstein `WP-10` auf den **08.02.2027** und ergänzt fehlende Termine bei bereits vorhandenen `WP-10` bis `WP-12` beim erneuten Lauf.
 
 ### Beispiel-Aufrufe
@@ -160,7 +162,7 @@ openproject-chain provision-csv \
   --sync-server-db
 ```
 
-Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitgliedschaften, Arbeitspakete (`[WP-XX]` / Titel), Relationen und Kommentare werden bei Wiederholung sauber übersprungen.
+Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitgliedschaften, Arbeitspakete (Referenz in der Beschreibung oder Titel), Relationen und Kommentare werden bei Wiederholung sauber übersprungen.
 
 ---
 

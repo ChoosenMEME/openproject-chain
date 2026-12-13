@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import re
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -22,6 +21,11 @@ from openproject_chain.domain.calendar_utils import (
     add_workdays,
     compute_application_date,
     hours_to_iso8601,
+)
+from openproject_chain.domain.work_package_refs import (
+    add_ref_marker,
+    clean_subject,
+    extract_ref,
 )
 from openproject_chain.server.database import ServerDatabase
 
@@ -52,7 +56,6 @@ WORK_PACKAGES_REQUIRED_COLUMNS: tuple[str, ...] = (
     "comment",
 )
 DEFAULT_PROJECT_ROLE = "Project admin"
-_WP_TAG_RE = re.compile(r"^\[([^\]]+)\]\s*")
 
 
 class CsvUserSpec(BaseModel):
@@ -373,9 +376,7 @@ def parse_projects_csv(
 
 
 def _wp_subject(wp: CsvWorkPackageSpec) -> str:
-    if wp.wp_ref and not wp.wp_title.startswith(f"[{wp.wp_ref}]"):
-        return f"[{wp.wp_ref}] {wp.wp_title}"
-    return wp.wp_title
+    return clean_subject(wp.wp_title)
 
 
 def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str, str | bool]:
@@ -400,11 +401,6 @@ def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str
             "scheduleManually": True,
         }
     return {}
-
-
-def _extract_wp_ref(subject: str) -> str | None:
-    match = _WP_TAG_RE.match(subject.strip())
-    return match.group(1) if match else None
 
 
 def _href_id(item: dict[str, Any], link_key: str) -> int | None:
@@ -759,7 +755,14 @@ def provision_from_csv(
             ewp_id = int(ewp["id"])
             subj = str(ewp.get("subject") or "")
             wp_id_by_subject[subj] = ewp_id
-            if ref := _extract_wp_ref(subj):
+            wp_id_by_subject[clean_subject(subj)] = ewp_id
+            description_field = ewp.get("description")
+            description = (
+                str(description_field.get("raw") or "")
+                if isinstance(description_field, dict)
+                else str(description_field or "")
+            )
+            if ref := extract_ref(subj, description):
                 wp_id_by_ref[ref] = ewp_id
 
         for wp in proj.work_packages:
@@ -811,7 +814,10 @@ def provision_from_csv(
                 links["status"] = {"href": status_href}
             payload: dict[str, Any] = {
                 "subject": subject,
-                "description": {"format": "markdown", "raw": wp.wp_description or wp.wp_title},
+                "description": {
+                    "format": "markdown",
+                    "raw": add_ref_marker(wp.wp_description or wp.wp_title, wp.wp_ref),
+                },
             }
             if wp.effort_days > 0:
                 payload["estimatedTime"] = hours_to_iso8601(wp.effort_days * hours_per_workday)

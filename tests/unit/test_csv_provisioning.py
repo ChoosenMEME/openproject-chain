@@ -15,6 +15,7 @@ from openproject_chain.clients.csv_provisioning import (
     provision_from_csv,
 )
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
+from openproject_chain.domain.work_package_refs import extract_ref
 from openproject_chain.server.database import ServerDatabase
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -320,8 +321,10 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         assert first.synced_participants == 2
         for work_packages in fake.work_packages.values():
             by_ref = {
-                wp["subject"].split("]", 1)[0].lstrip("["): wp for wp in work_packages
+                extract_ref(wp["subject"], wp["description"]["raw"]): wp
+                for wp in work_packages
             }
+            assert all(not wp["subject"].startswith("[WP-") for wp in work_packages)
             assert by_ref["WP-11"]["date"] == "2026-12-07"
             assert by_ref["WP-12"]["startDate"] == "2026-12-08"
             assert by_ref["WP-12"]["dueDate"] == "2026-12-14"
@@ -355,7 +358,7 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         ada_milestone = next(
             wp
             for wp in fake.work_packages[ada_project["id"]]
-            if wp["subject"].startswith("[WP-10]")
+            if extract_ref(wp["subject"], wp["description"]["raw"]) == "WP-10"
         )
         ada_milestone["date"] = "2027-01-01"
         third = provision_from_csv(

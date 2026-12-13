@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import date
@@ -19,6 +18,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 
 from openproject_chain.domain.calendar_utils import hours_to_iso8601, iso8601_to_hours
 from openproject_chain.domain.side_effect_guard import assert_project_scope
+from openproject_chain.domain.work_package_refs import extract_ref
 from openproject_chain.schemas.feedback import (
     CommentSummary,
     ProjectContext,
@@ -28,9 +28,6 @@ from openproject_chain.schemas.feedback import (
 AuthScheme = Literal["bearer", "basic"]
 MCPTransport = Literal["streamable_http", "sse"]
 SessionFactory = Callable[[], AbstractAsyncContextManager[Any]]
-
-_WP_REF_RE = re.compile(r"\b(WP-\d+)\b")
-
 
 def build_openproject_auth_headers(
     api_key: str,
@@ -49,9 +46,8 @@ def build_openproject_auth_headers(
     raise ValueError(f"Unsupported auth_scheme: {auth_scheme!r}")
 
 
-def _extract_ref_id(title: str) -> str | None:
-    match = _WP_REF_RE.search(title)
-    return match.group(1) if match is not None else None
+def _extract_ref_id(title: str, description: str = "") -> str | None:
+    return extract_ref(title, description)
 
 
 def _parse_iso_date(value: Any) -> date | None:
@@ -463,7 +459,7 @@ class OpenProjectMCPClient:
             work_packages.append(
                 WorkPackageSummary(
                     id=wp_id,
-                    ref_id=_extract_ref_id(title),
+                    ref_id=_extract_ref_id(title, description),
                     title=title,
                     status=status_name,
                     is_closed=is_closed,
