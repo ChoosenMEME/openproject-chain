@@ -1,0 +1,6 @@
+<span id="poll-badge"
+      class="ds-badge"
+      {% if not poll_count %}hidden{% else %}role="img" aria-label="{{ poll_count }} offene, unbeantwortete {{ 'Umfrage' if poll_count == 1 else 'Umfragen' }}"{% endif %}
+      hx-get="/polls/badge"
+      hx-trigger="{% if poll_initial %}load, {% endif %}sse:poll_opened, sse:poll_closed, poll-answered from:body"
+      hx-swap="outerHTML">{% if poll_count %}{{ poll_count }}{% endif %}</span>

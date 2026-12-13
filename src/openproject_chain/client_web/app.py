@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sse_starlette.sse import EventSourceResponse
 
 from openproject_chain import __version__
+from openproject_chain.client_web.poll_routes import register_client_polls
 from openproject_chain.client_web.session_store import (
     ClientSessionStore,
     LocalClientSession,
@@ -394,6 +395,8 @@ def create_client_app(
         """Return service health status."""
         return {"status": "ok", "service": "client", "version": __version__}
 
+    register_client_polls(fastapi_app, store, srv, templates, _base_ctx)
+
     @fastapi_app.get("/", response_class=HTMLResponse)
     async def root_page(request: Request) -> Response:
         session, bootstrap, _offline = await resolve_client_state(store, srv)
@@ -630,8 +633,10 @@ def create_client_app(
                             data_str = line.removeprefix("data:").strip()
                             with suppress(ValueError, KeyError):
                                 parsed = json.loads(data_str)
-                                if isinstance(parsed, dict) and isinstance(
-                                    parsed.get("unlocked_tasks"), list
+                                if (
+                                    isinstance(parsed, dict)
+                                    and not event_name.startswith("poll_")
+                                    and isinstance(parsed.get("unlocked_tasks"), list)
                                 ):
                                     store.update_cached_unlocked_tasks(
                                         [

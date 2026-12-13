@@ -1,7 +1,12 @@
 {% extends "base.html" %}
 {% from "partials/icons.html" import icon %}
 
-{% block body_attrs %}data-sse-url="/events/stream"{% endblock %}
+{% block head_extra %}
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/vendor/htmx-ext-sse.js" defer></script>
+{% endblock %}
+
+{% block body_attrs %}data-sse-url="/events/stream" hx-ext="sse" sse-connect="/events/stream"{% endblock %}
 
 {% block sidebar_nav %}
 <nav class="ds-nav" aria-label="Aufgaben-Navigation">
@@ -9,6 +14,12 @@
   <a href="/dashboard" {% if active_page == "dashboard" %}aria-current="page"{% endif %}>
     {{ icon("home") }}
     <span>Übersicht</span>
+  </a>
+
+  <a href="/polls" {% if active_page == "polls" %}aria-current="page"{% endif %}>
+    {{ icon("bar_chart") }}
+    <span>Umfragen</span>
+    {% with poll_count = 0, poll_initial = True %}{% include "partials/poll_badge.html" %}{% endwith %}
   </a>
 
   <span class="ds-nav-label opc-nav-sep">Aufgabenstufen</span>

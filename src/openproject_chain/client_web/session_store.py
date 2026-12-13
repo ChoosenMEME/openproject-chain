@@ -21,6 +21,7 @@ from openproject_chain.schemas.api import (
     ClientSessionResponse,
     TaskId,
 )
+from openproject_chain.schemas.polls import ClientPollOut
 
 
 class LocalClientSession(ClientSessionResponse):
@@ -289,6 +290,28 @@ class WorkshopServerClient:
         if resp.status_code >= 400:
             raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
         return dict(resp.json())
+
+    async def list_polls(self, session_token: str) -> list[ClientPollOut]:
+        """Fetch visible polls (with own answers and released results)."""
+        async with self._client() as client:
+            resp = await client.get(
+                "/api/v1/client/polls",
+                headers={"Authorization": f"Bearer {session_token}"},
+            )
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
+        return [ClientPollOut.model_validate(item) for item in resp.json()]
+
+    async def submit_poll_answer(self, session_token: str, poll_id: int, answer: Any) -> None:
+        """Create or update the participant's answer for an open poll."""
+        async with self._client() as client:
+            resp = await client.put(
+                f"/api/v1/client/polls/{poll_id}/answer",
+                headers={"Authorization": f"Bearer {session_token}"},
+                json={"answer": answer},
+            )
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
 
 
 async def resolve_client_state(
