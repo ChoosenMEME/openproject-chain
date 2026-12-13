@@ -35,6 +35,10 @@ from openproject_chain.server.database import (
     ParticipantRecord,
     ServerDatabase,
 )
+from openproject_chain.server.poll_routes import register_poll_api
+from openproject_chain.server.poll_service import PollService
+from openproject_chain.server.poll_ui_routes import register_poll_ui
+from openproject_chain.server.polls import PollRepository
 from openproject_chain.server.provisioning import OpenProjectProvisioner, ProjectProvisioner
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
@@ -110,8 +114,11 @@ def create_server_app(
     fastapi_app.state.provisioner = prov
     fastapi_app.state.broadcaster = sse_bus
     fastapi_app.state.rate_limiter = limiter
+    poll_service = PollService(PollRepository(db), sse_bus, SSEBroadcaster())
+    fastapi_app.state.poll_service = poll_service
     mount_ui_static(fastapi_app)
     register_instructor_ui(fastapi_app)
+    register_poll_ui(fastapi_app)
 
     def _enforce_rate_limit(request: Request, bucket: str) -> None:
         client_host = request.client.host if request.client else "unknown"
@@ -152,6 +159,8 @@ def create_server_app(
                 detail="Instructor authentication required.",
             )
         return username
+
+    register_poll_api(fastapi_app, poll_service, _require_client, _require_instructor)
 
     @fastapi_app.get("/health")
     def health() -> dict[str, str]:

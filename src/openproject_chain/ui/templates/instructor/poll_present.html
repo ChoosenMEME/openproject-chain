@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+{% from "partials/icons.html" import icon %}
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ poll.title }} · Präsentation · OpenProject-Chain</title>
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem("opc_theme") === "dark") {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch (_err) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/design.css">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/vendor/htmx-ext-sse.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body data-present="true">
+  <main class="ds-present" hx-ext="sse" sse-connect="/api/v1/instructor/polls/events">
+    <header class="ds-present-head">
+      <div class="ds-stack">
+        <div class="ds-row">
+          <span class="ds-status {{ 'success' if poll.status == 'open' else ('progress' if poll.status == 'closed' else '') }}">
+            {{ icon("unlock" if poll.status == "open" else "lock") }}
+            <span>{{ status_label }}</span>
+          </span>
+          <small>{{ type_label }} · Frage {{ position }} von {{ total }}</small>
+        </div>
+        <h1 class="ds-present-question">{{ poll.question }}</h1>
+      </div>
+      <div id="present-counter" class="ds-present-counter" aria-live="polite">
+        <span class="ds-counter">{{ results.answered_count }} / {{ results.participant_count }}</span> abgegeben
+      </div>
+    </header>
+
+    <section id="present-body"
+             aria-label="Ergebnisse"
+             hx-get="/instructor/polls/{{ poll.id }}/present/fragment"
+             hx-trigger="sse:poll_results_updated, sse:poll_opened, sse:poll_closed, every 20s"
+             hx-swap="innerHTML">
+      {% include "partials/poll_present_body.html" %}
+    </section>
+
+    <footer class="ds-present-controls" aria-label="Steuerung">
+      {% if prev_id %}
+      <a class="ds-btn" href="/instructor/polls/{{ prev_id }}/present" data-present-prev>
+        {{ icon("arrow_left") }}<span>Vorherige Frage</span>
+      </a>
+      {% else %}
+      <button type="button" class="ds-btn" disabled>{{ icon("arrow_left") }}<span>Vorherige Frage</span></button>
+      {% endif %}
+
+      <form method="post" action="/instructor/polls/{{ poll.id }}/toggle-results">
+        <input type="hidden" name="next" value="/instructor/polls/{{ poll.id }}/present">
+        <input type="hidden" name="visible" value="{{ 'false' if poll.show_results_to_clients else 'true' }}">
+        <button type="submit" class="ds-btn" data-present-toggle>
+          {{ icon("eye_off" if poll.show_results_to_clients else "eye") }}
+          <span>{{ "Ergebnisse ausblenden" if poll.show_results_to_clients else "Ergebnisse einblenden" }}</span>
+        </button>
+      </form>
+
+      {% if poll.status != "open" %}
+      <form method="post" action="/instructor/polls/{{ poll.id }}/open">
+        <input type="hidden" name="next" value="/instructor/polls/{{ poll.id }}/present">
+        <button type="submit" class="ds-btn ds-btn-primary">{{ icon("play") }}<span>Starten</span></button>
+      </form>
+      {% else %}
+      <form method="post" action="/instructor/polls/{{ poll.id }}/close">
+        <input type="hidden" name="next" value="/instructor/polls/{{ poll.id }}/present">
+        <button type="submit" class="ds-btn">{{ icon("stop") }}<span>Schließen</span></button>
+      </form>
+      {% endif %}
+
+      {% if next_id %}
+      <a class="ds-btn" href="/instructor/polls/{{ next_id }}/present" data-present-next>
+        <span>Nächste Frage</span>{{ icon("arrow_right") }}
+      </a>
+      {% else %}
+      <button type="button" class="ds-btn" disabled><span>Nächste Frage</span>{{ icon("arrow_right") }}</button>
+      {% endif %}
+
+      <a class="ds-btn ds-btn-ghost" href="/instructor/polls" data-present-exit>
+        {{ icon("x") }}<span>Beenden</span>
+      </a>
+      <button type="button" class="ds-btn" data-theme-toggle aria-pressed="false" aria-label="Zum Dark Mode wechseln">
+        {{ icon("moon") }}<span data-theme-label>Dark Mode</span>
+      </button>
+      <small>Tastatur: Pfeil links/rechts wechselt die Frage, Esc beendet.</small>
+    </footer>
+  </main>
+</body>
+</html>
