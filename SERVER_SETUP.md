@@ -112,6 +112,7 @@ Das idempotente Provisionierungs-Skript `scripts/provision_from_csv.py` (auch al
 | `display_name` | Ja | Anzeigename für die Anmeldung im Client-Webinterface |
 | `admin` | Nein | `true` / `false` (Standard: `false`) |
 | `status` | Nein | `active`, `locked` oder `invited` (Standard: `active`) |
+| `language` | Nein | OpenProject-Sprache, standardmäßig `de`; muss in der Instanz aktiviert sein |
 
 ### Spaltenschema `projects.csv` (Beispiel: `scripts/examples/projects.example.csv`)
 
@@ -139,6 +140,8 @@ Jedes Projekt steht genau einmal in dieser Datei. Die Arbeitspakete liegen separ
 | `depends_on` | Ja | Vorgänger-Ref(s), z. B. `WP-01` oder `WP-01;WP-02` (leer falls ohne Vorgänger) |
 | `comment` | Ja | Optionaler initialer Betreuerkommentar (kann leer sein; mehrere kommentierte AP pro Person sind möglich) |
 
+Die `wp_ref` bleibt als technische Referenz in der AP-Beschreibung erhalten. Der sichtbare Titel (`wp_title`) enthält kein `[WP-XX]`-Präfix.
+
 Im Workshop ist `WP-11` der abgeschlossene Meilenstein **„Antrag eingereicht“** am 07.12.2026. `WP-12` bildet die Genehmigungswoche vom 08.12. bis 14.12.2026 ohne Arbeitsaufwand ab. `WP-13` prüft Datenzugang und Quellenlage; `WP-14` bis `WP-16` sind Kontrollmeilensteine für Methodik, Auswertung und Abgabefassung. Die CSV-Provisionierung setzt den Abgabemeilenstein `WP-10` auf den **08.02.2027** und ergänzt fehlende Termine bei bereits vorhandenen `WP-10` bis `WP-12` beim erneuten Lauf.
 
 ### Beispiel-Aufrufe
@@ -159,7 +162,7 @@ openproject-chain provision-csv \
   --sync-server-db
 ```
 
-Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitgliedschaften, Arbeitspakete (`[WP-XX]` / Titel), Relationen und Kommentare werden bei Wiederholung sauber übersprungen.
+Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitgliedschaften, Arbeitspakete (Referenz in der Beschreibung oder Titel), Relationen und Kommentare werden bei Wiederholung sauber übersprungen.
 
 ---
 
@@ -172,6 +175,20 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 - **OpenProject-Szenario-Steuerung:** **Seed Stage 1**, **Seed Stage 2** (Eskalationskommentar auf `WP-06`) und **Reset** für alle Projekte oder einzelne Teilnehmer.
 - **Live-Fortschrittsmatrix:** Echtzeit-Übersicht aller Teilnehmer, deren Session-Status (`Aktiv` / `Offen`) und des Status jeder Aufgabenstufe (`Gesperrt`, `Bereit`, `Läuft`, `Validierungsfehler`, `Wartet auf HITL`, `Abgeschlossen`, `Abgebrochen`).
 - **Plenums-Vergleichsansicht:** Aggregiert gewählte Forschungsmethode, Gesamtaufwand (AT) und zeitlichen Puffer (AT) aus den Aufgaben `2B` / `2C` für die Diskussion im Plenum.
+
+### Live-Umfragen (Mentimeter-ähnlich)
+
+Unter **`/instructor/polls`** verwalten Sie Fragen mit Live-Auswertung. Daten liegen additiv in `server.sqlite` (Tabellen `polls`, `poll_responses`); die Aufgaben 1A–2C sind nicht betroffen.
+
+**Fragen erstellen:** Formular „Neue Frage anlegen“ – Titel, Fragetext und Typ `single_choice`, `multiple_choice` (2–12 Optionen, eine pro Zeile), `scale` (Min/Max, höchstens 11 Stufen, optionale Endbeschriftungen) oder `open_text` (maximale Länge). Optionen: **anonym** (keine Teilnehmernamen in Anzeige und Export) und **Ergebnisse für Teilnehmende sichtbar**. Neue Fragen starten als `draft`; Typ und Optionen sind gesperrt, sobald Antworten vorliegen.
+
+**Ablauf:** *Starten* (`open`, Teilnehmende sehen die Frage sofort) → *Schließen* (`closed`, keine Antworten mehr; bei freigegebenen Ergebnissen bleibt die Frage mit Ergebnis sichtbar) → *Zurücksetzen* (löscht alle Antworten, zurück auf `draft`; mit Bestätigung). Teilnehmende dürfen ihre Antwort bis zum Schließen ändern, pro Frage und Person existiert genau eine Antwort.
+
+**Import:** Per Datei-Upload auf der Seite oder `POST /api/v1/instructor/polls/import` (JSON). Format: Liste oder `{"polls": [...]}` mit den Feldern `title`, `question`, `poll_type`, `options`, `scale`, `max_length`, `anonymous`, `show_results_to_clients`. Importierte Fragen sind Entwürfe. Beispiel mit allen vier Typen: `scripts/examples/polls.example.json` (max. 512 KB).
+
+**Export:** Pro Frage als JSON oder CSV (`GET /api/v1/instructor/polls/{id}/export?format=json|csv`); CSV-Zellen sind gegen Tabellenkalkulations-Formeln geschützt.
+
+**Präsentationsmodus (Beamer):** *Präsentieren* öffnet `/instructor/polls/{id}/present` – ohne Seitenleiste, mit großer Schrift, Live-Zähler `X / Y abgegeben` (Y = Teilnehmende mit aktiver Session, mindestens X) und Live-Balken bzw. Karten (Freitext). Steuerung: *Ergebnisse ein-/ausblenden* (gilt gleichzeitig für die Teilnehmenden), *Starten/Schließen*, *Vorherige/Nächste Frage* (wechselt nur die Ansicht, ändert keinen Status; Tastatur: Pfeil links/rechts, Esc beendet). Die Ansicht aktualisiert sich über den separaten Instructor-SSE-Stream `GET /api/v1/instructor/polls/events`.
 
 ### Server-CLI & Skripte
 
@@ -196,6 +213,17 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 | `DELETE /api/v1/instructor/participants/{id}` | Instructor-Cookie | Teilnehmer löschen |
 | `PATCH /api/v1/instructor/tasks/{task_id}` | Instructor-Cookie | Aufgabenstufe freischalten/sperren + SSE-Broadcast |
 | `POST /api/v1/instructor/seed` | Instructor-Cookie | Stage 1, Stage 2 oder Reset ausführen |
+| `GET /api/v1/client/polls` | Client Bearer | Offene Umfragen (und geschlossene mit freigegebenen Ergebnissen) inkl. eigener Antwort |
+| `PUT /api/v1/client/polls/{id}/answer` | Client Bearer | Antwort senden/ändern (`409` wenn nicht `open`, `422` ungültig) |
+| `GET /api/v1/client/polls/{id}/results` | Client Bearer | Freigegebene Ergebnisse (`403` sonst) |
+| `GET/POST /api/v1/instructor/polls` | Instructor-Cookie | Fragen auflisten / anlegen |
+| `GET/PATCH/DELETE /api/v1/instructor/polls/{id}` | Instructor-Cookie | Frage lesen / ändern / löschen |
+| `POST /api/v1/instructor/polls/{id}/open\|close\|reset` | Instructor-Cookie | Statuswechsel bzw. Antworten löschen |
+| `POST /api/v1/instructor/polls/import` | Instructor-Cookie | Bulk-Import (JSON) |
+| `GET /api/v1/instructor/polls/{id}/results` / `…/export` | Instructor-Cookie | Auswertung / JSON- bzw. CSV-Export |
+| `GET /api/v1/instructor/polls/events` | Instructor-Cookie | SSE-Stream für Präsentationsansicht |
+
+Neue SSE-Events auf `/api/v1/client/events`: `poll_opened`, `poll_closed`, `poll_results_updated` (Ergebnis-Updates nur, wenn die Ergebnisse freigegeben sind).
 
 ---
 
@@ -205,6 +233,8 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
   Prüfen Sie, ob `OPENPROJECT_API_KEY` in `.env.server` einem Benutzer mit **Admin-Rechten** gehört (für User- und Projektanlage erforderlich).
 - **Fehlermeldung „Rolle '...' unbekannt“ in CSV-Provisionierung:**
   Die zentral festgelegte Rolle `Project admin` muss in OpenProject unter *Administration → Rollen und Rechte* vorhanden sein.
+- **Benutzeranlage liefert HTTP 422:**
+  Die Provisionierung zeigt das von OpenProject abgelehnte Feld und die Fehlermeldung an. Prüfen Sie insbesondere die aktivierte Sprache (`language`, Standard `de`) und die Passwortregeln Ihrer Instanz.
 - **OpenProject 18 MCP-Endpunkt antwortet nicht:**
   Prüfen Sie `OPENPROJECT_BASE_URL` (ohne nachgestellten Slash oder Pfad) und ob das MCP-Feature in OpenProject 18 unter `/mcp` aktiv ist.
 - **Live-Freischaltung kommt im Client verzögert oder bricht ab:**

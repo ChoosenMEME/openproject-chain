@@ -1,0 +1,106 @@
+{% from "partials/icons.html" import icon %}
+{% from "partials/poll_results.html" import poll_results %}
+{# Participant poll card. Variables: p (ClientPollOut), error, saved, draft #}
+<article class="ds-card ds-stack" id="poll-{{ p.id }}" aria-labelledby="poll-title-{{ p.id }}">
+  <div class="ds-card-head">
+    <h2 id="poll-title-{{ p.id }}">{{ p.title }}</h2>
+    {% if p.status == "open" and p.answered %}
+    <span class="ds-status success">{{ icon("check") }}<span>Beantwortet</span></span>
+    {% elif p.status == "open" %}
+    <span class="ds-status progress">{{ icon("unlock") }}<span>Offen</span></span>
+    {% else %}
+    <span class="ds-status">{{ icon("lock") }}<span>Geschlossen</span></span>
+    {% endif %}
+  </div>
+  <p>{{ p.question }}</p>
+  {% if p.anonymous %}<small>Diese Umfrage wird anonym ausgewertet.</small>{% endif %}
+
+  {% if error %}
+  <div class="opc-banner danger ds-row" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>
+  {% endif %}
+  {% if saved %}
+  <div class="opc-banner success ds-row" role="status">{{ icon("check") }}<span>Antwort gespeichert. Sie können sie bis zum Schließen noch ändern.</span></div>
+  {% endif %}
+
+  {% if p.status == "open" %}
+  <form method="post"
+        action="/polls/{{ p.id }}/answer"
+        class="ds-stack"
+        data-poll-answer-form
+        hx-post="/polls/{{ p.id }}/answer"
+        hx-target="#poll-{{ p.id }}"
+        hx-swap="outerHTML"
+        hx-disabled-elt="find button[type=submit]">
+    <input type="hidden" name="poll_type" value="{{ p.poll_type }}">
+
+    {% if p.poll_type == "single_choice" %}
+    <fieldset class="ds-fieldset">
+      <legend>Bitte eine Option wählen</legend>
+      {% for option in p.options %}
+      <label class="ds-choice">
+        <input type="radio" name="choice" value="{{ loop.index0 }}" required
+               {% if (draft if draft is not none else p.my_answer) == loop.index0 %}checked{% endif %}>
+        <span>{{ option }}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+
+    {% elif p.poll_type == "multiple_choice" %}
+    <fieldset class="ds-fieldset">
+      <legend>Bitte alle zutreffenden Optionen wählen</legend>
+      {% set current = (draft if draft is not none else p.my_answer) or [] %}
+      {% for option in p.options %}
+      <label class="ds-choice">
+        <input type="checkbox" name="choices" value="{{ loop.index0 }}" {% if loop.index0 in current %}checked{% endif %}>
+        <span>{{ option }}</span>
+      </label>
+      {% endfor %}
+    </fieldset>
+
+    {% elif p.poll_type == "scale" %}
+    <fieldset class="ds-fieldset">
+      <legend>Bitte einen Wert von {{ p.scale.min }} bis {{ p.scale.max }} wählen</legend>
+      <div class="ds-scale">
+        {% for value in range(p.scale.min, p.scale.max + 1) %}
+        <label class="ds-choice">
+          <input type="radio" name="scale" value="{{ value }}" required
+                 {% if (draft if draft is not none else p.my_answer) == value %}checked{% endif %}>
+          <span>{{ value }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      {% if p.scale.min_label or p.scale.max_label %}
+      <div class="ds-scale-ends">
+        <span>{{ p.scale.min }} = {{ p.scale.min_label or "–" }}</span>
+        <span>{{ p.scale.max }} = {{ p.scale.max_label or "–" }}</span>
+      </div>
+      {% endif %}
+    </fieldset>
+
+    {% else %}
+    <div class="ds-field">
+      <label for="poll-text-{{ p.id }}">Ihre Antwort (höchstens {{ p.max_length }} Zeichen)</label>
+      <textarea id="poll-text-{{ p.id }}" name="text" class="ds-input" rows="4" maxlength="{{ p.max_length }}" required
+                {% if error %}aria-invalid="true"{% endif %}>{{ draft if draft is not none else (p.my_answer or "") }}</textarea>
+    </div>
+    {% endif %}
+
+    <div>
+      <button type="submit" class="ds-btn ds-btn-primary">
+        {{ icon("check") }}<span>{{ "Antwort ändern" if p.answered else "Antwort senden" }}</span>
+      </button>
+    </div>
+  </form>
+  {% elif p.answered %}
+  <p class="muted">Sie haben an dieser Umfrage teilgenommen. Die Umfrage ist geschlossen.</p>
+  {% else %}
+  <p class="muted">Die Umfrage ist geschlossen. Es können keine Antworten mehr abgegeben werden.</p>
+  {% endif %}
+
+  <div class="ds-stack" id="poll-results-{{ p.id }}"
+       hx-get="/polls/{{ p.id }}/results"
+       hx-trigger="sse:poll_results_updated"
+       hx-swap="innerHTML">
+    {% include "partials/poll_client_results.html" %}
+  </div>
+</article>

@@ -5,6 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}OpenProject-Chain{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{% block favicon_href %}/static/favicon/server.png{% endblock %}">
   <script>
     (function () {
       try {
@@ -35,6 +36,7 @@
     .opc-sidebar-close {display: none; margin-left: auto;}
     @media (max-width: 1023px) {.opc-sidebar-close {display: inline-flex;}}
   </style>
+  {% block head_extra %}{% endblock %}
   <script src="/static/app.js" defer></script>
 </head>
 <body {% block body_attrs %}{% endblock %}>

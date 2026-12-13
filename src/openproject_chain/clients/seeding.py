@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from typing import Any, Literal
 
@@ -17,8 +16,7 @@ from openproject_chain.domain.calendar_utils import (
     hours_to_iso8601,
     next_workday,
 )
-
-_WP_REF_RE = re.compile(r"\b(WP-\d+)\b")
+from openproject_chain.domain.work_package_refs import add_ref_marker, extract_ref
 
 
 class WorkPackageSeedSpec(BaseModel):
@@ -177,24 +175,44 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         duration_workdays=5,
     ),
     WorkPackageSeedSpec(
-        ref_id="WP-13", title="Datenzugang und Quellenlage prüfen",
-        work_package_type="Task", status_name="New", effort_days=2.0,
-        depends_on=("WP-04",), start_offset_from_current=5, duration_workdays=2,
+        ref_id="WP-13",
+        title="Datenzugang und Quellenlage prüfen",
+        work_package_type="Task",
+        status_name="New",
+        effort_days=2.0,
+        depends_on=("WP-04",),
+        start_offset_from_current=5,
+        duration_workdays=2,
     ),
     WorkPackageSeedSpec(
-        ref_id="WP-14", title="Methodik und Erhebungsplan abgestimmt",
-        work_package_type="Milestone", status_name="New", effort_days=0.0,
-        depends_on=("WP-05",), start_offset_from_current=11, duration_workdays=0,
+        ref_id="WP-14",
+        title="Methodik und Erhebungsplan abgestimmt",
+        work_package_type="Milestone",
+        status_name="New",
+        effort_days=0.0,
+        depends_on=("WP-05",),
+        start_offset_from_current=11,
+        duration_workdays=0,
     ),
     WorkPackageSeedSpec(
-        ref_id="WP-15", title="Datenerhebung und Auswertung abgeschlossen",
-        work_package_type="Milestone", status_name="New", effort_days=0.0,
-        depends_on=("WP-07",), start_offset_from_current=24, duration_workdays=0,
+        ref_id="WP-15",
+        title="Datenerhebung und Auswertung abgeschlossen",
+        work_package_type="Milestone",
+        status_name="New",
+        effort_days=0.0,
+        depends_on=("WP-07",),
+        start_offset_from_current=24,
+        duration_workdays=0,
     ),
     WorkPackageSeedSpec(
-        ref_id="WP-16", title="Abgabefassung geprüft",
-        work_package_type="Milestone", status_name="New", effort_days=0.0,
-        depends_on=("WP-09",), start_offset_from_current=32, duration_workdays=0,
+        ref_id="WP-16",
+        title="Abgabefassung geprüft",
+        work_package_type="Milestone",
+        status_name="New",
+        effort_days=0.0,
+        depends_on=("WP-09",),
+        start_offset_from_current=32,
+        duration_workdays=0,
     ),
 )
 
@@ -338,7 +356,8 @@ def seed_stage_1(
     for spec in STAGE_1_WORK_PACKAGES:
         start_date, due_date = schedule[spec.ref_id]
         payload: dict[str, Any] = {
-            "subject": f"[{spec.ref_id}] {spec.title}",
+            "subject": spec.title,
+            "description": {"format": "markdown", "raw": add_ref_marker("", spec.ref_id)},
             "estimatedTime": hours_to_iso8601(spec.effort_days * hours_per_workday),
             "_links": {
                 "type": {"href": f"/api/v3/types/{type_ids[spec.work_package_type]}"},
@@ -347,6 +366,7 @@ def seed_stage_1(
         }
         if spec.work_package_type == "Milestone":
             payload["date"] = due_date.isoformat()
+            payload["scheduleManually"] = True
         else:
             payload["startDate"] = start_date.isoformat()
             payload["dueDate"] = due_date.isoformat()
@@ -398,9 +418,15 @@ def seed_stage_2(
     for wp in work_packages:
         wp_id = wp.get("id")
         subject = str(wp.get("subject") or "")
-        match = _WP_REF_RE.search(subject)
-        if match is not None and isinstance(wp_id, int):
-            wp_ids[match.group(1)] = wp_id
+        description_field = wp.get("description")
+        description = (
+            str(description_field.get("raw") or "")
+            if isinstance(description_field, dict)
+            else str(description_field or "")
+        )
+        ref_id = extract_ref(subject, description)
+        if ref_id is not None and isinstance(wp_id, int):
+            wp_ids[ref_id] = wp_id
 
     target_wp_id = wp_ids.get(STAGE_2_ESCALATION_COMMENT.ref_id)
     if target_wp_id is None:

@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from openproject_chain.schemas.api import TaskId
+from openproject_chain.schemas.polls import POLL_STATUS_LABELS, POLL_TYPE_LABELS
 
 UI_DIR = Path(__file__).resolve().parent
 STATIC_DIR = UI_DIR / "static"
@@ -53,6 +54,8 @@ def get_templates() -> Jinja2Templates:
     templates.env.globals["TASK_LABELS"] = TASK_LABELS
     templates.env.globals["TASK_PATHS"] = TASK_PATHS
     templates.env.globals["get_status_meta"] = get_status_meta
+    templates.env.globals["POLL_TYPE_LABELS"] = POLL_TYPE_LABELS
+    templates.env.globals["POLL_STATUS_LABELS"] = POLL_STATUS_LABELS
     return templates
 
 

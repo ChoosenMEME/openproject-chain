@@ -1,0 +1,6 @@
+{% from "partials/poll_results.html" import poll_results %}
+{% if p.results %}
+<h3>Ergebnisse</h3>
+<small aria-live="polite"><span class="ds-counter">{{ p.results.answered_count }} / {{ p.results.participant_count }}</span> abgegeben</small>
+{{ poll_results(p, p.results) }}
+{% endif %}

@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Umfragen · Dozenten-Steuerung · OpenProject-Chain{% endblock %}
+
+{% block head_extra %}
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/vendor/htmx-ext-sse.js" defer></script>
+{% endblock %}
+
+{% block sidebar_nav %}
+<nav class="ds-nav" aria-label="Dozenten-Navigation">
+  <span class="ds-nav-label">Steuerung</span>
+  <a href="/instructor">
+    {{ icon("home") }}
+    <span>Übersicht &amp; Matrix</span>
+  </a>
+  <a href="/instructor/polls" aria-current="page">
+    {{ icon("bar_chart") }}
+    <span>Umfragen</span>
+  </a>
+</nav>
+{% endblock %}
+
+{% block sidebar_profile %}
+<span class="ds-avatar" aria-hidden="true">{{ instructor_username[:2]|upper }}</span>
+<div class="ds-stack">
+  <strong>{{ instructor_username }}</strong>
+  <small>Dozenten-Konto</small>
+</div>
+<form method="post" action="/instructor/logout">
+  <button type="submit" class="ds-btn ds-btn-ghost" aria-label="Abmelden" title="Abmelden">
+    {{ icon("logout") }}
+  </button>
+</form>
+{% endblock %}
+
+{% block header_context %}
+<strong>Live-Umfragen</strong>
+{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Umfragen</h1>
+    <p>Fragen anlegen, starten, live auswerten und im Präsentationsmodus auf dem Beamer zeigen.</p>
+  </div>
+</div>
+
+{% if flash_message %}
+<div class="opc-banner {{ flash_variant or 'success' }} ds-row" role="status">
+  {{ icon("check" if (flash_variant or 'success') == 'success' else "alert") }}
+  <span>{{ flash_message }}</span>
+</div>
+{% endif %}
+
+<section class="ds-card ds-stack" aria-labelledby="new-poll-heading">
+  <div class="ds-card-head">
+    <h2 id="new-poll-heading">Neue Frage anlegen</h2>
+  </div>
+  {% if form_error %}
+  <div class="opc-banner danger ds-row" role="alert">{{ icon("alert") }}<span>{{ form_error }}</span></div>
+  {% endif %}
+  <form method="post" action="/instructor/polls" class="ds-stack" data-poll-form>
+    <div class="ds-field">
+      <label for="poll-title">Titel</label>
+      <input id="poll-title" name="title" class="ds-input" type="text" maxlength="120" required value="{{ form.title }}">
+    </div>
+    <div class="ds-field">
+      <label for="poll-question">Fragetext</label>
+      <textarea id="poll-question" name="question" class="ds-input" rows="2" maxlength="500" required>{{ form.question }}</textarea>
+    </div>
+    <div class="ds-field">
+      <label for="poll-type">Fragetyp</label>
+      <select id="poll-type" name="poll_type" class="ds-input" data-poll-type-select>
+        {% for key, label in POLL_TYPE_LABELS.items() %}
+        <option value="{{ key }}" {% if form.poll_type == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="ds-field" data-poll-fields="single_choice multiple_choice">
+      <label for="poll-options">Antwortoptionen (eine pro Zeile, 2 bis 12)</label>
+      <textarea id="poll-options" name="options" class="ds-input" rows="4">{{ form.options }}</textarea>
+    </div>
+    <div class="ds-stack" data-poll-fields="scale">
+      <div class="ds-row">
+        <div class="ds-field">
+          <label for="poll-scale-min">Skala von</label>
+          <input id="poll-scale-min" name="scale_min" class="ds-input" type="number" value="{{ form.scale_min }}">
+        </div>
+        <div class="ds-field">
+          <label for="poll-scale-max">Skala bis</label>
+          <input id="poll-scale-max" name="scale_max" class="ds-input" type="number" value="{{ form.scale_max }}">
+        </div>
+      </div>
+      <div class="ds-field">
+        <label for="poll-scale-min-label">Beschriftung Minimum (optional)</label>
+        <input id="poll-scale-min-label" name="scale_min_label" class="ds-input" type="text" maxlength="60" value="{{ form.scale_min_label }}">
+      </div>
+      <div class="ds-field">
+        <label for="poll-scale-max-label">Beschriftung Maximum (optional)</label>
+        <input id="poll-scale-max-label" name="scale_max_label" class="ds-input" type="text" maxlength="60" value="{{ form.scale_max_label }}">
+      </div>
+    </div>
+    <div class="ds-field" data-poll-fields="open_text">
+      <label for="poll-max-length">Maximale Antwortlänge (Zeichen)</label>
+      <input id="poll-max-length" name="max_length" class="ds-input" type="number" min="1" max="2000" value="{{ form.max_length }}">
+    </div>
+    <fieldset class="ds-fieldset">
+      <legend>Optionen</legend>
+      <label class="ds-choice"><input type="checkbox" name="anonymous" value="1" {% if form.anonymous %}checked{% endif %}><span>Anonym auswerten (keine Teilnehmernamen)</span></label>
+      <label class="ds-choice"><input type="checkbox" name="show_results" value="1" {% if form.show_results %}checked{% endif %}><span>Ergebnisse für Teilnehmende sichtbar</span></label>
+    </fieldset>
+    <div>
+      <button type="submit" class="ds-btn ds-btn-primary">{{ icon("plus") }}<span>Frage anlegen</span></button>
+    </div>
+  </form>
+</section>
+
+<section class="ds-card ds-stack" aria-labelledby="import-heading">
+  <div class="ds-card-head">
+    <h2 id="import-heading">Fragen importieren</h2>
+  </div>
+  <form method="post" action="/instructor/polls/import" enctype="multipart/form-data" class="ds-stack">
+    <div class="ds-field">
+      <label for="poll-import-file">JSON-Datei</label>
+      <input id="poll-import-file" name="file" class="ds-input" type="file" accept=".json,application/json" required>
+      <small>Importierte Fragen werden als Entwurf angelegt. Beispiel: <span class="opc-code">scripts/examples/polls.example.json</span></small>
+    </div>
+    <div>
+      <button type="submit" class="ds-btn">{{ icon("upload") }}<span>Importieren</span></button>
+    </div>
+  </form>
+</section>
+
+<section class="ds-card ds-stack" aria-labelledby="poll-list-heading" hx-ext="sse" sse-connect="/api/v1/instructor/polls/events">
+  <div class="ds-card-head">
+    <h2 id="poll-list-heading">Fragen</h2>
+    <small>Teilnehmende mit aktiver Session: <span class="ds-counter">{{ participant_count }}</span></small>
+  </div>
+  <div hx-get="/instructor/polls/table"
+       hx-trigger="sse:poll_results_updated, sse:poll_opened, sse:poll_closed"
+       hx-swap="innerHTML">
+    {% include "partials/poll_table.html" %}
+  </div>
+</section>
+{% endblock %}
+
+{% block dialogs %}
+<dialog id="ds-confirm-dialog" class="ds-dialog" aria-labelledby="ds-confirm-title" aria-describedby="ds-confirm-text">
+  <div class="ds-stack">
+    <h2 id="ds-confirm-title">Bitte bestätigen</h2>
+    <p id="ds-confirm-text"></p>
+    <div class="ds-row opc-inline-end">
+      <button type="button" class="ds-btn" data-confirm-cancel>Abbrechen</button>
+      <button type="button" class="ds-btn ds-btn-danger" data-confirm-ok>Bestätigen</button>
+    </div>
+  </div>
+</dialog>
+{% endblock %}

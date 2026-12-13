@@ -1,0 +1,12 @@
+{% from "partials/icons.html" import icon %}
+{% if polls %}
+  {% for p in polls %}
+    {% set error = None %}{% set saved = False %}{% set draft = None %}
+    {% include "partials/poll_card.html" %}
+  {% endfor %}
+{% else %}
+  <section class="ds-card ds-stack">
+    <h2>Keine aktive Umfrage</h2>
+    <p class="muted">Aktuell ist keine Umfrage geöffnet. Sobald der Dozent eine Frage startet, erscheint sie hier automatisch – Sie müssen die Seite nicht neu laden.</p>
+  </section>
+{% endif %}

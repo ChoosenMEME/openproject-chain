@@ -15,6 +15,7 @@ from openproject_chain.clients.csv_provisioning import (
     provision_from_csv,
 )
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
+from openproject_chain.domain.work_package_refs import extract_ref
 from openproject_chain.server.database import ServerDatabase
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -45,12 +46,15 @@ class _FakeOpenProjectServer:
 
         if method == "POST" and path == "/api/v3/users":
             body = json.loads(request.content)
+            assert body["language"] == "de"
             uid = self._alloc_id()
             user = {"id": uid, "login": body["login"], "email": body["email"]}
             self.users.append(user)
             return httpx.Response(201, json=user)
 
         if method == "GET" and path == "/api/v3/roles":
+            if not self.projects:
+                return httpx.Response(403, json={"message": "No project membership"})
             return httpx.Response(
                 200,
                 json={
@@ -65,6 +69,8 @@ class _FakeOpenProjectServer:
             )
 
         if method == "GET" and path == "/api/v3/statuses":
+            if not self.projects:
+                return httpx.Response(403, json={"message": "No project membership"})
             return httpx.Response(
                 200,
                 json={
@@ -157,9 +163,9 @@ class _FakeOpenProjectServer:
             pid = int(path.split("/")[4])
             body = json.loads(request.content)
             wp_id = self._alloc_id()
-            wp = {"id": wp_id, "lockVersion": 0, **body}
-            self.work_packages.setdefault(pid, []).append(wp)
-            return httpx.Response(201, json=wp)
+            created_wp = {"id": wp_id, "lockVersion": 0, **body}
+            self.work_packages.setdefault(pid, []).append(created_wp)
+            return httpx.Response(201, json=created_wp)
 
         if path.startswith("/api/v3/work_packages/") and path.rsplit("/", 1)[-1].isdigit():
             wp_id = int(path.rsplit("/", 1)[-1])
@@ -315,13 +321,18 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         assert first.synced_participants == 2
         for work_packages in fake.work_packages.values():
             by_ref = {
-                wp["subject"].split("]", 1)[0].lstrip("["): wp for wp in work_packages
+                extract_ref(wp["subject"], wp["description"]["raw"]): wp for wp in work_packages
             }
+            assert all(not wp["subject"].startswith("[WP-") for wp in work_packages)
             assert by_ref["WP-11"]["date"] == "2026-12-07"
             assert by_ref["WP-12"]["startDate"] == "2026-12-08"
             assert by_ref["WP-12"]["dueDate"] == "2026-12-14"
             assert by_ref["WP-10"]["date"] == "2027-02-08"
             assert all(by_ref[ref]["date"] for ref in ("WP-14", "WP-15", "WP-16"))
+            assert all(
+                by_ref[ref]["scheduleManually"] is True
+                for ref in ("WP-10", "WP-14", "WP-15", "WP-16")
+            )
 
         # Activate a session for Ada to verify 2nd sync preserves active session
         ada = server_db.get_participant_by_display_name("Ada Lovelace")
@@ -346,7 +357,7 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         ada_milestone = next(
             wp
             for wp in fake.work_packages[ada_project["id"]]
-            if wp["subject"].startswith("[WP-10]")
+            if extract_ref(wp["subject"], wp["description"]["raw"]) == "WP-10"
         )
         ada_milestone["date"] = "2027-01-01"
         third = provision_from_csv(
@@ -362,3 +373,37 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         ada_after = server_db.get_participant_by_display_name("Ada Lovelace")
         assert ada_after is not None
         assert ada_after.has_active_session is True
+
+
+def test_user_creation_reports_openproject_validation_reason() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/api/v3/users":
+            return httpx.Response(200, json={"total": 0, "_embedded": {"elements": []}})
+        if request.method == "POST" and request.url.path == "/api/v3/users":
+            body = json.loads(request.content)
+            assert body["language"] == "de"
+            return httpx.Response(
+                422,
+                json={
+                    "message": "Password does not meet requirements",
+                    "_embedded": {"details": {"attribute": "password"}},
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url.path}")
+
+    with OpenProjectRESTClient(
+        base_url="https://op.example.org",
+        api_key="admin-key",
+        transport=httpx.MockTransport(handle),
+    ) as client:
+        report = provision_from_csv(
+            users_csv=REPO_ROOT / "scripts" / "examples" / "users.example.csv",
+            projects_csv=None,
+            rest_client=client,
+        )
+    assert not report.ok
+    assert report.failed_count == 2
+    assert all(
+        "HTTP 422: Password does not meet requirements (Feld: password)" in action.detail
+        for action in report.actions
+    )

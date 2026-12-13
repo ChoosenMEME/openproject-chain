@@ -1,0 +1,25 @@
+{% extends "client/layout.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Umfragen · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Umfragen</h1>
+    <p>Beantworten Sie die Fragen des Dozenten. Neue Fragen und Ergebnisse erscheinen live.</p>
+  </div>
+</div>
+
+{% if error %}
+<div class="opc-banner danger ds-row" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>
+{% endif %}
+
+<div id="poll-list"
+     class="ds-stack"
+     hx-get="/polls/fragment"
+     hx-trigger="sse:poll_opened, sse:poll_closed, refresh"
+     hx-swap="innerHTML">
+  {% include "partials/poll_list.html" %}
+</div>
+{% endblock %}

@@ -1,0 +1,8 @@
+{% from "partials/poll_results.html" import poll_results %}
+{% if poll.status == "draft" %}
+  <p class="muted">Diese Frage ist noch nicht gestartet. Mit „Starten“ wird sie für alle Teilnehmenden geöffnet.</p>
+{% elif not poll.show_results_to_clients %}
+  <p class="muted">Die Ergebnisse sind ausgeblendet. Mit „Ergebnisse einblenden“ werden sie hier und bei den Teilnehmenden sichtbar.</p>
+{% else %}
+  {{ poll_results(poll, results) }}
+{% endif %}

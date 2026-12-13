@@ -149,6 +149,120 @@
     source.addEventListener("task_unlocked", onTaskEvent);
     source.addEventListener("task_locked", onTaskEvent);
     source.addEventListener("announcement", onTaskEvent);
+    source.addEventListener("poll_opened", function (ev) {
+      try {
+        var payload = JSON.parse(ev.data || "{}");
+        showToast(payload.message || "Eine neue Umfrage ist geöffnet.");
+      } catch (_err) {
+        /* ignore malformed SSE payload */
+      }
+    });
+  }
+
+  function initPollTypeFields() {
+    var select = document.querySelector("[data-poll-type-select]");
+    if (!select) {
+      return;
+    }
+    function update() {
+      document.querySelectorAll("[data-poll-fields]").forEach(function (block) {
+        var types = (block.getAttribute("data-poll-fields") || "").split(" ");
+        block.hidden = types.indexOf(select.value) === -1;
+      });
+    }
+    select.addEventListener("change", update);
+    update();
+  }
+
+  function initConfirmForms() {
+    var dialog = document.getElementById("ds-confirm-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") {
+      return;
+    }
+    var pending = null;
+    var text = document.getElementById("ds-confirm-text");
+    document.addEventListener("submit", function (event) {
+      var form = event.target;
+      if (!form || !form.getAttribute || !form.getAttribute("data-confirm")) {
+        return;
+      }
+      event.preventDefault();
+      pending = form;
+      if (text) {
+        text.textContent = form.getAttribute("data-confirm");
+      }
+      dialog.showModal();
+    });
+    var cancel = dialog.querySelector("[data-confirm-cancel]");
+    var ok = dialog.querySelector("[data-confirm-ok]");
+    if (cancel) {
+      cancel.addEventListener("click", function () {
+        pending = null;
+        dialog.close();
+      });
+    }
+    if (ok) {
+      ok.addEventListener("click", function () {
+        var form = pending;
+        pending = null;
+        dialog.close();
+        if (form) {
+          form.removeAttribute("data-confirm");
+          form.submit();
+        }
+      });
+    }
+  }
+
+  function initPresentKeys() {
+    if (document.body.getAttribute("data-present") !== "true") {
+      return;
+    }
+    document.addEventListener("keydown", function (event) {
+      var tag = (event.target && event.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.altKey || event.ctrlKey) {
+        return;
+      }
+      var selector = null;
+      if (event.key === "ArrowRight") {
+        selector = "[data-present-next]";
+      } else if (event.key === "ArrowLeft") {
+        selector = "[data-present-prev]";
+      } else if (event.key === "Escape") {
+        selector = "[data-present-exit]";
+      }
+      var target = selector ? document.querySelector(selector) : null;
+      if (target) {
+        event.preventDefault();
+        target.click();
+      }
+    });
+  }
+
+  function initPollForms() {
+    var refreshPending = false;
+    document.addEventListener("input", function (event) {
+      var form = event.target && event.target.closest ? event.target.closest("[data-poll-answer-form]") : null;
+      if (form) {
+        form.setAttribute("data-dirty", "1");
+      }
+    });
+    document.body.addEventListener("htmx:beforeSwap", function (event) {
+      var target = event.detail && event.detail.target;
+      if (target && target.id === "poll-list" && target.querySelector("[data-dirty='1']")) {
+        event.detail.shouldSwap = false;
+        refreshPending = true;
+        showToast("Die Umfragen wurden geändert. Die Liste wird nach dem Absenden aktualisiert.");
+      }
+    });
+    document.body.addEventListener("poll-answered", function () {
+      if (refreshPending && window.htmx) {
+        refreshPending = false;
+        window.setTimeout(function () {
+          window.htmx.trigger("#poll-list", "refresh");
+        }, 50);
+      }
+    });
   }
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -156,5 +270,9 @@
     initMobileSidebar();
     initDialogs();
     initSSE();
+    initPollTypeFields();
+    initConfirmForms();
+    initPresentKeys();
+    initPollForms();
   });
 })();

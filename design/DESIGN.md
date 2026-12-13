@@ -1,6 +1,6 @@
 # DESIGN.md – Verbindliches Designsystem
 
-**Version:** 1.1 · Freigegeben: Sand & Burgundy · 12.12.2026  
+**Version:** 1.2 (Ergänzung Umfragen) · Freigegeben: Sand & Burgundy · 12.12.2026  
 **Geltungsbereich:** alle Seiten, Komponenten und Zustände der Webanwendung  
 **Technische Referenz:** `design.css` · **Referenzansicht:** `preview.html`
 
@@ -80,6 +80,10 @@ MUST: Navigation hat einen eindeutig sichtbaren aktiven Zustand. Mobile Navigati
 | Tabs | Textbasiert, aktiver Tab eindeutig hervorgehoben, Tastatursteuerung gemäß Tab-Muster |
 | Dialog | Max. 560 px (größer für komplexe Inhalte), Fokusmanagement, Titel, Beschreibung, Abbrechen/Bestätigen |
 | Toast | Kurze nicht blockierende Rückmeldung, mit passender Live-Region; kritische Fehler dauerhaft im Kontext anzeigen |
+| Umfrage-Balken (`.ds-poll-bars`) | Horizontale CSS-Balken: Füllung `--accent` auf Spur `--accent-soft` mit 1 px `--control-border`; Prozentwert und absolute Zahl immer als Text (tabellarische Ziffern), Balken nur ergänzend; ohne Chart-Framework |
+| Auswahlfeld (`.ds-choice`) | Beschriftete Radio-/Checkbox-Zeile, 44 px hoch, ausgewählt = `--accent-soft` + `--accent`-Rahmen; Gruppen in `<fieldset>`/`<legend>` |
+| Zähler-Badge (`.ds-badge`) | Pill in `--accent`/`--on-accent` für Anzahl offener, unbeantworteter Elemente in der Navigation; zusätzlich zugänglicher Text im Link |
+| Präsentationsmodus (`.ds-present`) | Ausnahme für Beamer-Ansicht: ohne Sidebar, fluide große Typografie (`clamp`, Frage bis 64 px, Balken bis 48 px); nur Tokens, Kontraste unverändert |
 | Icons | Einheitliche Outline-Symbole, 18–20 px, Strichstärke ca. 1,75; z. B. Lucide, lokal eingebunden; Icon-only-Aktionen benötigen zugängliche Namen |
 
 ## 5. Zustände und Interaktion

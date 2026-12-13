@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import csv
-import re
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -22,6 +21,11 @@ from openproject_chain.domain.calendar_utils import (
     add_workdays,
     compute_application_date,
     hours_to_iso8601,
+)
+from openproject_chain.domain.work_package_refs import (
+    add_ref_marker,
+    clean_subject,
+    extract_ref,
 )
 from openproject_chain.server.database import ServerDatabase
 
@@ -52,7 +56,6 @@ WORK_PACKAGES_REQUIRED_COLUMNS: tuple[str, ...] = (
     "comment",
 )
 DEFAULT_PROJECT_ROLE = "Project admin"
-_WP_TAG_RE = re.compile(r"^\[([^\]]+)\]\s*")
 
 
 class CsvUserSpec(BaseModel):
@@ -66,6 +69,7 @@ class CsvUserSpec(BaseModel):
     display_name: str
     admin: bool = False
     status: Literal["active", "locked", "invited"] = "active"
+    language: str = "de"
 
 
 class CsvWorkPackageSpec(BaseModel):
@@ -214,6 +218,7 @@ def parse_users_csv(path: Path) -> tuple[list[CsvUserSpec], list[str]]:
                 display_name=display_name,
                 admin=_parse_bool(row.get("admin", "")),
                 status=raw_status,  # type: ignore[arg-type]
+                language=row.get("language", "").strip() or "de",
             )
         )
 
@@ -275,7 +280,8 @@ def parse_projects_csv(
             project_description=row.get("project_description", ""),
             application_submitted_date=parsed_application_date,
             members=[CsvMemberSpec(member_login=member_login, role=DEFAULT_PROJECT_ROLE)]
-            if member_login else [],
+            if member_login
+            else [],
         )
 
     if work_packages_csv is None:
@@ -285,7 +291,8 @@ def parse_projects_csv(
         return list(grouped.values()), errors
     wp_headers, wp_rows = _read_csv_rows(work_packages_csv)
     wp_missing = [
-        col for col in WORK_PACKAGES_REQUIRED_COLUMNS
+        col
+        for col in WORK_PACKAGES_REQUIRED_COLUMNS
         if col not in wp_headers and not (col == "effort_days" and "effort_hours" in wp_headers)
     ]
     if wp_missing:
@@ -371,12 +378,10 @@ def parse_projects_csv(
 
 
 def _wp_subject(wp: CsvWorkPackageSpec) -> str:
-    if wp.wp_ref and not wp.wp_title.startswith(f"[{wp.wp_ref}]"):
-        return f"[{wp.wp_ref}] {wp.wp_title}"
-    return wp.wp_title
+    return clean_subject(wp.wp_title)
 
 
-def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str, str]:
+def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str, str | bool]:
     """Set dates for the fixed application timeline and canonical milestones."""
     if wp.wp_ref == "WP-11" and wp.wp_type == "Milestone":
         return {"date": application_date.isoformat()}
@@ -386,17 +391,18 @@ def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str
             "dueDate": add_workdays(application_date, 5).isoformat(),
         }
     if wp.wp_ref == "WP-10" and wp.wp_type == "Milestone":
-        return {"date": (application_date + timedelta(days=63)).isoformat()}
+        return {
+            "date": (application_date + timedelta(days=63)).isoformat(),
+            "scheduleManually": True,
+        }
     milestone_offsets = {"WP-14": 11, "WP-15": 24, "WP-16": 32}
     if wp.wp_type == "Milestone" and wp.wp_ref in milestone_offsets:
         scenario_date = add_workdays(application_date, 6)
-        return {"date": add_workdays(scenario_date, milestone_offsets[wp.wp_ref]).isoformat()}
+        return {
+            "date": add_workdays(scenario_date, milestone_offsets[wp.wp_ref]).isoformat(),
+            "scheduleManually": True,
+        }
     return {}
-
-
-def _extract_wp_ref(subject: str) -> str | None:
-    match = _WP_TAG_RE.match(subject.strip())
-    return match.group(1) if match else None
 
 
 def _href_id(item: dict[str, Any], link_key: str) -> int | None:
@@ -608,29 +614,38 @@ def provision_from_csv(
                 password=u.password,
                 admin=u.admin,
                 status=u.status,
+                language=u.language,
             )
             uid = int(created_u["id"])
             user_id_by_login[u.login.casefold()] = uid
             _add_action(report, "user", u.login, "created", f"ID {uid}")
+        except httpx.HTTPStatusError as exc:
+            detail = f"HTTP {exc.response.status_code}"
+            try:
+                error = exc.response.json()
+                if isinstance(error, dict):
+                    message = error.get("message")
+                    if isinstance(message, str):
+                        detail += f": {message.replace(u.password, '[redacted]')}"
+                    embedded = error.get("_embedded")
+                    if isinstance(embedded, dict):
+                        details = embedded.get("details")
+                        if isinstance(details, dict) and isinstance(details.get("attribute"), str):
+                            detail += f" (Feld: {details['attribute']})"
+            except ValueError:
+                pass
+            _add_action(report, "user", u.login, "failed", detail)
         except Exception as exc:
             _add_action(report, "user", u.login, "failed", str(exc))
 
-    roles_by_name = {
-        str(r.get("name") or "").strip().casefold(): int(r["id"])
-        for r in rest_client.list_roles()
-        if r.get("id") is not None
-    }
-    statuses_by_name = {
-        str(s.get("name") or "").strip().casefold(): str(s["_links"]["self"]["href"])
-        for s in rest_client.list_statuses()
-        if isinstance(s.get("_links"), dict)
-    }
+    if not projects:
+        return report
+
     existing_projects = {
         str(p.get("identifier") or "").strip(): p for p in rest_client.list_projects()
     }
-
+    project_ids: dict[str, int] = {}
     for proj in projects:
-        application_date = proj.application_submitted_date or default_application_date
         existing_p = existing_projects.get(proj.project_identifier)
         if existing_p is not None:
             proj_id = int(existing_p["id"])
@@ -653,6 +668,34 @@ def provision_from_csv(
             except Exception as exc:
                 _add_action(report, "project", proj.project_identifier, "failed", str(exc))
                 continue
+        project_ids[proj.project_identifier] = proj_id
+
+    if not project_ids:
+        return report
+
+    try:
+        roles_by_name = {
+            str(r.get("name") or "").strip().casefold(): int(r["id"])
+            for r in rest_client.list_roles()
+            if r.get("id") is not None
+        }
+        statuses_by_name = {
+            str(s.get("name") or "").strip().casefold(): str(s["_links"]["self"]["href"])
+            for s in rest_client.list_statuses()
+            if isinstance(s.get("_links"), dict)
+        }
+    except httpx.HTTPStatusError as exc:
+        report.validation_errors.append(
+            f"OpenProject-Lookups für Rollen oder Status fehlgeschlagen: "
+            f"HTTP {exc.response.status_code} ({exc.request.url.path})."
+        )
+        return report
+
+    for proj in projects:
+        if proj.project_identifier not in project_ids:
+            continue
+        proj_id = project_ids[proj.project_identifier]
+        application_date = proj.application_submitted_date or default_application_date
 
         existing_members = {
             principal_id
@@ -714,7 +757,14 @@ def provision_from_csv(
             ewp_id = int(ewp["id"])
             subj = str(ewp.get("subject") or "")
             wp_id_by_subject[subj] = ewp_id
-            if ref := _extract_wp_ref(subj):
+            wp_id_by_subject[clean_subject(subj)] = ewp_id
+            description_field = ewp.get("description")
+            description = (
+                str(description_field.get("raw") or "")
+                if isinstance(description_field, dict)
+                else str(description_field or "")
+            )
+            if ref := extract_ref(subj, description):
                 wp_id_by_ref[ref] = ewp_id
 
         for wp in proj.work_packages:
@@ -766,7 +816,10 @@ def provision_from_csv(
                 links["status"] = {"href": status_href}
             payload: dict[str, Any] = {
                 "subject": subject,
-                "description": {"format": "markdown", "raw": wp.wp_description or wp.wp_title},
+                "description": {
+                    "format": "markdown",
+                    "raw": add_ref_marker(wp.wp_description or wp.wp_title, wp.wp_ref),
+                },
             }
             if wp.effort_days > 0:
                 payload["estimatedTime"] = hours_to_iso8601(wp.effort_days * hours_per_workday)

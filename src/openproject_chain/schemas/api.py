@@ -138,10 +138,20 @@ class InstructorSeedRequest(BaseModel):
 class SSEEventPayload(BaseModel):
     """Structured SSE event pushed to connected clients."""
 
-    event: Literal["task_unlocked", "task_locked", "announcement"]
+    event: Literal[
+        "task_unlocked",
+        "task_locked",
+        "announcement",
+        "poll_opened",
+        "poll_closed",
+        "poll_results_updated",
+    ]
     task_id: TaskId | None = None
     message: str | None = None
     unlocked_tasks: list[TaskId] = Field(default_factory=list)
+    poll_id: int | None = None
+    answered_count: int | None = None
+    participant_count: int | None = None
     timestamp: datetime
 
 

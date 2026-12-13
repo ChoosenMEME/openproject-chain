@@ -1,0 +1,63 @@
+{% from "partials/icons.html" import icon %}
+{% if polls %}
+<div class="ds-table-wrap">
+  <table class="ds-table">
+    <caption class="muted">Fragen in Präsentationsreihenfolge</caption>
+    <thead>
+      <tr>
+        <th scope="col">Nr.</th>
+        <th scope="col">Frage</th>
+        <th scope="col">Typ</th>
+        <th scope="col">Status</th>
+        <th scope="col">Abgegeben</th>
+        <th scope="col">Aktionen</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in polls %}
+      <tr>
+        <td><span class="ds-counter">{{ loop.index }}</span></td>
+        <td>
+          <strong>{{ p.title }}</strong><br>
+          <small>{{ p.question|truncate(70) }}</small>
+          {% if p.anonymous %}<br><small>Anonym</small>{% endif %}
+        </td>
+        <td>{{ POLL_TYPE_LABELS[p.poll_type] }}</td>
+        <td>
+          <span class="ds-status {{ 'success' if p.status == 'open' else ('progress' if p.status == 'closed' else '') }}">
+            {{ icon("unlock" if p.status == "open" else "lock") }}
+            <span>{{ POLL_STATUS_LABELS[p.status] }}</span>
+          </span>
+          {% if p.show_results_to_clients %}<br><small>Ergebnisse sichtbar</small>{% endif %}
+        </td>
+        <td><span class="ds-counter">{{ p.answered_count }} / {{ [participant_count, p.answered_count]|max }}</span></td>
+        <td>
+          <div class="ds-row">
+            {% if p.status == "open" %}
+            <form method="post" action="/instructor/polls/{{ p.id }}/close">
+              <button type="submit" class="ds-btn">{{ icon("stop") }}<span>Schließen</span></button>
+            </form>
+            {% else %}
+            <form method="post" action="/instructor/polls/{{ p.id }}/open">
+              <button type="submit" class="ds-btn ds-btn-primary">{{ icon("play") }}<span>{{ "Erneut öffnen" if p.status == "closed" else "Starten" }}</span></button>
+            </form>
+            {% endif %}
+            <a class="ds-btn" href="/instructor/polls/{{ p.id }}/present">{{ icon("monitor") }}<span>Präsentieren</span></a>
+            <a class="ds-btn" href="/api/v1/instructor/polls/{{ p.id }}/export?format=json" download>{{ icon("download") }}<span>JSON</span></a>
+            <a class="ds-btn" href="/api/v1/instructor/polls/{{ p.id }}/export?format=csv" download>{{ icon("download") }}<span>CSV</span></a>
+            <form method="post" action="/instructor/polls/{{ p.id }}/reset" data-confirm="Alle {{ p.answered_count }} Antworten zu „{{ p.title }}“ werden gelöscht und die Frage wird auf Entwurf zurückgesetzt.">
+              <button type="submit" class="ds-btn ds-btn-danger">{{ icon("refresh") }}<span>Zurücksetzen</span></button>
+            </form>
+            <form method="post" action="/instructor/polls/{{ p.id }}/delete" data-confirm="Die Frage „{{ p.title }}“ und alle Antworten werden endgültig gelöscht.">
+              <button type="submit" class="ds-btn ds-btn-danger" aria-label="Frage {{ p.title }} löschen">{{ icon("trash") }}<span>Löschen</span></button>
+            </form>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="muted">Noch keine Fragen vorhanden. Legen Sie oben eine Frage an oder importieren Sie eine JSON-Datei (Beispiel: <span class="opc-code">scripts/examples/polls.example.json</span>).</p>
+{% endif %}

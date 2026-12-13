@@ -205,7 +205,8 @@ class PlanValidator:
 
         # Rule 6: MISSING_OR_LATE_MILESTONE
         milestones = [
-            wp for wp in active_open_wps
+            wp
+            for wp in active_open_wps
             if wp.work_package_type == "Milestone" and wp.ref_id == "WP-10"
         ]
         if len(milestones) != 1:
