@@ -1,0 +1,37 @@
+{% macro fmt_pct(value) -%}{{ "%.1f"|format(value)|replace(".", ",") }}{%- endmacro %}
+
+{# Renders aggregated poll results: CSS bars (choice/scale) or a card grid (open text). #}
+{% macro poll_results(poll, results) %}
+{% if poll.poll_type == "open_text" %}
+  {% if results.texts %}
+  <div class="ds-grid">
+    {% for item in results.texts|reverse %}
+    <article class="ds-card">
+      <p class="ds-poll-text">{{ item.text }}</p>
+      {% if item.author %}<small>{{ item.author }}</small>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">Noch keine Antworten eingegangen.</p>
+  {% endif %}
+{% else %}
+  <ul class="ds-poll-bars" aria-label="Ergebnisse">
+    {% for opt in results.options %}
+    <li class="ds-poll-row">
+      <span class="ds-poll-label">{{ opt.label }}</span>
+      <div class="ds-poll-track" role="img" aria-label="{{ opt.label }}: {{ opt.count }} Stimmen, {{ fmt_pct(opt.percent) }} Prozent">
+        <div class="ds-poll-fill" style="--value: {{ opt.percent }}"></div>
+      </div>
+      <span class="ds-poll-value">{{ fmt_pct(opt.percent) }} % <small>({{ opt.count }})</small></span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if poll.poll_type == "scale" %}
+    {% if poll.scale and (poll.scale.min_label or poll.scale.max_label) %}
+    <small>{{ poll.scale.min }} = {{ poll.scale.min_label or "–" }} · {{ poll.scale.max }} = {{ poll.scale.max_label or "–" }}</small>
+    {% endif %}
+    <p class="ds-poll-average">Durchschnitt: {% if results.average is not none %}{{ "%.2f"|format(results.average)|replace(".", ",") }}{% else %}–{% endif %}</p>
+  {% endif %}
+{% endif %}
+{% endmacro %}

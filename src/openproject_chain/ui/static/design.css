@@ -1,4 +1,4 @@
-/* Design system v1.1 — Sand & Burgundy; Light is the default. */
+/* Design system v1.2 — Sand & Burgundy; Light is the default. */
 :root {
   color-scheme: light;
   --bg:#F3EEE8;
@@ -85,3 +85,20 @@ button,input,select,textarea {font:inherit;} button {cursor:pointer;} :focus-vis
 @media(prefers-reduced-motion:reduce) {*,*::before,*::after {transition:none!important;animation:none!important;scroll-behavior:auto!important;}}
 [hidden] {display:none!important;}
 .ds-btn:active {transform:none;}
+
+/* v1.2 — Umfragen: Balken, Auswahlfelder, Badge, Präsentationsmodus */
+.ds-badge {display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 var(--s2);margin-left:auto;border-radius:var(--radius-pill);background:var(--accent);color:var(--on-accent);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;}
+.ds-fieldset {border:0;margin:0;padding:0;min-width:0;display:grid;gap:var(--s2);} .ds-fieldset legend {padding:0;margin-bottom:var(--s2);font-weight:600;}
+.ds-choice {display:flex;align-items:center;gap:var(--s3);min-height:44px;padding:var(--s2) var(--s3);border:1px solid var(--control-border);border-radius:var(--radius-sm);background:var(--surface);color:var(--text);cursor:pointer;transition:background var(--transition),border-color var(--transition);} .ds-choice:hover {background:var(--surface-alt);} .ds-choice input {width:20px;height:20px;margin:0;flex:none;accent-color:var(--accent);} .ds-choice:has(input:checked) {background:var(--accent-soft);border-color:var(--accent);} .ds-choice:has(input:focus-visible) {outline:2px solid var(--accent);outline-offset:2px;}
+.ds-scale {display:flex;flex-wrap:wrap;gap:var(--s2);} .ds-scale .ds-choice {justify-content:center;min-width:56px;font-variant-numeric:tabular-nums;} .ds-scale-ends {display:flex;justify-content:space-between;gap:var(--s3);color:var(--muted-text);font-size:12px;}
+.ds-poll-bars {list-style:none;margin:0;padding:0;display:grid;gap:var(--s3);} .ds-poll-row {display:grid;grid-template-columns:minmax(96px,1fr) minmax(0,2fr) auto;align-items:center;gap:var(--s3);}
+.ds-poll-label {overflow-wrap:anywhere;} .ds-poll-track {height:20px;background:var(--accent-soft);border:1px solid var(--control-border);border-radius:var(--radius-sm);overflow:hidden;} .ds-poll-fill {height:100%;width:calc(var(--value,0) * 1%);background:var(--accent);transition:width var(--transition);}
+.ds-poll-value {min-width:11ch;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;} .ds-poll-value small {margin-left:var(--s1);}
+.ds-poll-average {font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;} .ds-poll-text {white-space:pre-wrap;overflow-wrap:anywhere;}
+.ds-counter {font-weight:700;font-variant-numeric:tabular-nums;}
+.ds-present {min-height:100vh;display:grid;grid-template-rows:auto 1fr auto;gap:var(--s8);padding:var(--s8) var(--s10);background:var(--bg);color:var(--text);}
+.ds-present-head {display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s6);flex-wrap:wrap;} .ds-present-question {font-size:clamp(32px,4.5vw,64px);line-height:1.2;font-weight:700;letter-spacing:-.025em;max-width:28ch;}
+.ds-present-counter {font-size:clamp(24px,3vw,44px);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.ds-present .ds-poll-row {font-size:clamp(20px,2.4vw,36px);} .ds-present .ds-poll-track {height:clamp(28px,3.4vw,48px);} .ds-present .ds-poll-average {font-size:clamp(20px,2.4vw,36px);} .ds-present .ds-card {font-size:clamp(18px,2vw,28px);} .ds-present .ds-btn {min-height:44px;}
+.ds-present-controls {display:flex;gap:var(--s3);flex-wrap:wrap;align-items:center;}
+@media(max-width:639px) {.ds-poll-row {grid-template-columns:1fr auto;} .ds-poll-track {grid-column:1 / -1;grid-row:2;} .ds-present {padding:var(--s4);}}
