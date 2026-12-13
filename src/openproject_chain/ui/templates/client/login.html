@@ -10,7 +10,7 @@
 <section class="ds-card opc-auth-card ds-stack">
   <div>
     <h1>Workshop-Anmeldung</h1>
-    <p class="muted">Wählen Sie bei der ersten Anmeldung Ihr Projekt und legen Sie Ihren Anzeigenamen fest.</p>
+    <p class="muted">Legen Sie beim ersten Start Ihren Benutzernamen fest. Dieser bleibt mit diesem Client verbunden.</p>
   </div>
 
   {% if error %}
@@ -36,21 +36,11 @@
       >
     </div>
 
-    <div class="ds-field">
-      <label for="project_id">Projekt</label>
-      <select id="project_id" name="project_id" class="ds-input" aria-describedby="project-hint">
-        <option value="">Bereits registriert? Ohne Projektauswahl anmelden</option>
-        {% for project in available_projects %}
-        <option value="{{ project.project_id }}" {% if selected_project_id == project.project_id %}selected{% endif %}>{{ project.project_name }} ({{ project.project_identifier }})</option>
-        {% endfor %}
-      </select>
-      <span id="project-hint" class="opc-field-hint">Wählen Sie Ihr Projekt nur beim ersten Mal. Bereits registrierte Teilnehmende geben nur ihren Anzeigenamen ein.</span>
-    </div>
-
     <button type="submit" class="ds-btn ds-btn-primary">
       {{ icon("play") }}
       <span>Anmelden</span>
     </button>
   </form>
+  <a href="/recover">Profil mit einem Instructor-Code wiederherstellen</a>
 </section>
 {% endblock %}

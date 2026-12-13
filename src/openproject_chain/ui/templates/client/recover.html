@@ -1,0 +1,26 @@
+{% extends "auth_base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block favicon_href %}/static/favicon/client.png{% endblock %}
+{% block title %}Profil wiederherstellen{% endblock %}
+{% block brand_name %}Workshop{% endblock %}
+
+{% block content %}
+<section class="ds-card opc-auth-card ds-stack">
+  <div>
+    <h1>Profil wiederherstellen</h1>
+    <p class="muted">Bitten Sie den Instructor um einen einmaligen Wiederherstellungscode. Ihr bisheriger Fortschritt bleibt erhalten.</p>
+  </div>
+  {% if error %}
+  <div class="opc-banner danger ds-row" role="alert">{{ icon("alert") }}<span>{{ error }}</span></div>
+  {% endif %}
+  <form method="post" action="/recover" class="ds-stack">
+    <div class="ds-field">
+      <label for="recovery_code">Wiederherstellungscode</label>
+      <input id="recovery_code" name="recovery_code" type="password" class="ds-input" autocomplete="off" required>
+    </div>
+    <button type="submit" class="ds-btn ds-btn-primary">{{ icon("refresh") }}<span>Profil wiederherstellen</span></button>
+  </form>
+  <a href="/">Zurück zur ersten Anmeldung</a>
+</section>
+{% endblock %}

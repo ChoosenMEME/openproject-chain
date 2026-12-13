@@ -4,10 +4,35 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 TaskId = Literal["1A", "1B", "2A", "2B", "2C"]
+
+
+def validate_openproject_base_url(value: str) -> str:
+    """Accept only a server-provided HTTP(S) origin or base path without secrets."""
+    cleaned = value.strip().rstrip("/")
+    parts = urlsplit(cleaned)
+    try:
+        valid_port = parts.port is None or 1 <= parts.port <= 65535
+    except ValueError:
+        valid_port = False
+    if (
+        parts.scheme not in {"http", "https"}
+        or not parts.hostname
+        or not valid_port
+        or parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or any(ch.isspace() for ch in cleaned)
+    ):
+        raise ValueError("OPENPROJECT_BASE_URL must be a valid HTTP(S) URL without credentials.")
+    return cleaned
+
+
 TASK_IDS: tuple[TaskId, ...] = ("1A", "1B", "2A", "2B", "2C")
 RunStatus = Literal[
     "locked",
@@ -30,15 +55,22 @@ def _validate_display_name(value: str) -> str:
 
 
 class ClientLoginRequest(BaseModel):
-    """Login with an existing name or claim a prepared project with a new name."""
+    """Create a local workshop identity on first launch."""
+
+    model_config = ConfigDict(extra="forbid")
 
     display_name: str
-    project_id: int | None = Field(default=None, ge=1)
 
     @field_validator("display_name")
     @classmethod
     def _clean_display_name(cls, value: str) -> str:
         return _validate_display_name(value)
+
+
+class ClientRecoveryRequest(BaseModel):
+    """One-time code issued by the instructor for restoring an existing profile."""
+
+    recovery_code: str = Field(min_length=20, max_length=200)
 
 
 class InstructorParticipantCreateRequest(BaseModel):
@@ -55,12 +87,18 @@ class InstructorParticipantCreateRequest(BaseModel):
         return _validate_display_name(value)
 
 
-class AvailableProject(BaseModel):
-    """Prepared project that can be claimed during first client login."""
+class OpenProjectIdentityUpdate(BaseModel):
+    """Verified OpenProject identity reported by the authenticated client backend."""
 
-    project_id: int
-    project_identifier: str
-    project_name: str
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: int | None = Field(default=None, ge=1)
+    login: str | None = None
+
+    @field_validator("login")
+    @classmethod
+    def _clean_login(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else None
 
 
 class InstructorParticipantUpdateRequest(BaseModel):
@@ -89,6 +127,11 @@ class OpenProjectBootstrapConfig(BaseModel):
     project_id: int
     project_identifier: str
     project_name: str
+
+    @field_validator("base_url")
+    @classmethod
+    def _valid_base_url(cls, value: str) -> str:
+        return validate_openproject_base_url(value)
 
 
 class ScenarioBootstrapConfig(BaseModel):
@@ -169,6 +212,7 @@ class ParticipantMatrixEntry(BaseModel):
 
     participant_id: int
     display_name: str
+    openproject_login: str | None = None
     project_id: int
     project_identifier: str
     project_name: str = ""

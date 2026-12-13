@@ -29,9 +29,9 @@ from openproject_chain.config import ClientSettings, get_client_settings
 from openproject_chain.domain.plan_validator import validate_project_plan
 from openproject_chain.schemas.api import (
     TASK_IDS,
-    AvailableProject,
     ClientBootstrapResponse,
     ClientRunReportRequest,
+    ClientSessionResponse,
     RunStatus,
     TaskId,
 )
@@ -383,6 +383,14 @@ def create_client_app(
             )
             fastapi_app.state.latest_access_status = status_obj
             return "", status_obj
+        if bootstrap.openproject.project_id <= 0:
+            status_obj = OpenProjectAccessStatus(
+                ok=False,
+                message="Noch kein Kursprojekt zugewiesen.",
+                hint="Bitte den Dozenten um eine Projektzuweisung bitten.",
+            )
+            fastapi_app.state.latest_access_status = status_obj
+            return effective_key, status_obj
         status_obj = checker(
             bootstrap.openproject.base_url,
             effective_key,
@@ -391,6 +399,18 @@ def create_client_app(
         fastapi_app.state.latest_access_status = status_obj
         return effective_key, status_obj
 
+    async def _sync_openproject_identity(
+        session: LocalClientSession, access_status: OpenProjectAccessStatus | None
+    ) -> str | None:
+        """Send only verified identity metadata through the existing client session."""
+        user_id = access_status.openproject_user_id if access_status else None
+        login = access_status.openproject_login if access_status else None
+        try:
+            await srv.update_openproject_identity(session.session_token, user_id, login)
+        except (WorkshopServerError, httpx.HTTPError):
+            return "OpenProject-Zuordnung konnte nicht zum Kursserver übertragen werden."
+        return None
+
     @fastapi_app.get("/health")
     def health() -> dict[str, str]:
         """Return service health status."""
@@ -398,10 +418,19 @@ def create_client_app(
 
     register_client_polls(fastapi_app, store, srv, templates, _base_ctx)
 
-    async def _available_login_projects() -> list[AvailableProject]:
-        with suppress(WorkshopServerError, httpx.HTTPError):
-            return await srv.available_projects()
-        return []
+    def _persist_server_session(server_session: ClientSessionResponse) -> None:
+        local_session = LocalClientSession(**server_session.model_dump())
+        store.save_session(local_session)
+        store.save_state_cache(
+            ClientBootstrapResponse(
+                participant_id=local_session.participant_id,
+                display_name=local_session.display_name,
+                openproject=local_session.openproject,
+                scenario=local_session.scenario,
+                unlocked_tasks=local_session.unlocked_tasks,
+            )
+        )
+        fastapi_app.state.latest_access_status = None
 
     @fastapi_app.get("/", response_class=HTMLResponse)
     async def root_page(request: Request) -> Response:
@@ -414,8 +443,6 @@ def create_client_app(
             {
                 "error": None,
                 "display_name": "",
-                "available_projects": await _available_login_projects(),
-                "selected_project_id": None,
             },
         )
 
@@ -423,12 +450,13 @@ def create_client_app(
     async def login_submit(
         request: Request,
         display_name: str = Form(...),
-        project_id: int | None = Form(default=None),
     ) -> Response:
+        if store.load_session() is not None:
+            return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
         cleaned = display_name.strip()
 
         try:
-            server_session = await srv.login(cleaned, project_id)
+            server_session = await srv.login(cleaned)
         except WorkshopServerError as exc:
             code = exc.status_code if exc.status_code in {404, 409, 429} else 400
             return templates.TemplateResponse(
@@ -437,8 +465,6 @@ def create_client_app(
                 {
                     "error": exc.detail,
                     "display_name": cleaned,
-                    "available_projects": await _available_login_projects(),
-                    "selected_project_id": project_id,
                 },
                 status_code=code,
             )
@@ -449,28 +475,53 @@ def create_client_app(
                 {
                     "error": f"Workshop-Server nicht erreichbar: {exc}",
                     "display_name": cleaned,
-                    "available_projects": [],
-                    "selected_project_id": project_id,
                 },
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        local_session = LocalClientSession(**server_session.model_dump())
-        store.save_session(local_session)
-        bootstrap = ClientBootstrapResponse(
-            participant_id=local_session.participant_id,
-            display_name=local_session.display_name,
-            openproject=local_session.openproject,
-            scenario=local_session.scenario,
-            unlocked_tasks=local_session.unlocked_tasks,
-        )
-        store.save_state_cache(bootstrap)
+        _persist_server_session(server_session)
+        return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
 
-        fastapi_app.state.latest_access_status = None
+    @fastapi_app.get("/recover", response_class=HTMLResponse)
+    def recovery_page(request: Request) -> Response:
+        if store.load_session() is not None:
+            return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+        return templates.TemplateResponse(request, "client/recover.html", {"error": None})
+
+    @fastapi_app.post("/recover", response_class=HTMLResponse)
+    async def recovery_submit(request: Request, recovery_code: str = Form(...)) -> Response:
+        if store.load_session() is not None:
+            return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
+        try:
+            server_session = await srv.recover(recovery_code)
+        except WorkshopServerError as exc:
+            return templates.TemplateResponse(
+                request,
+                "client/recover.html",
+                {"error": exc.detail},
+                status_code=exc.status_code,
+            )
+        except Exception:
+            return templates.TemplateResponse(
+                request,
+                "client/recover.html",
+                {"error": "Workshop-Server nicht erreichbar."},
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        _persist_server_session(server_session)
         return RedirectResponse(url="/dashboard", status_code=status.HTTP_303_SEE_OTHER)
 
     @fastapi_app.post("/logout")
-    def logout_submit() -> RedirectResponse:
+    async def logout_submit() -> Response:
+        session = store.load_session()
+        if session is not None:
+            try:
+                await srv.update_openproject_identity(session.session_token, None, None)
+            except (WorkshopServerError, httpx.HTTPError):
+                return RedirectResponse(
+                    url="/settings?flash=Server+nicht+erreichbar.+Bitte+erneut+versuchen.",
+                    status_code=status.HTTP_303_SEE_OTHER,
+                )
         store.clear_session()
         fastapi_app.state.latest_access_status = None
         return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
@@ -508,15 +559,18 @@ def create_client_app(
                 message="Kein persönlicher OpenProject-API-Key hinterlegt.",
                 hint="Bitte einen gültigen API-Key eingeben oder OPENPROJECT_API_KEY setzen.",
             )
+            sync_error = await _sync_openproject_identity(updated_session, None)
             return templates.TemplateResponse(
                 request,
                 "client/settings.html",
                 {
                     **_base_ctx(bootstrap, is_offline, "settings", updated_session),
-                    "api_key_error": "Kein persönlicher OpenProject-API-Key hinterlegt.",
-                    "flash_message": None,
+                    "api_key_error": sync_error,
+                    "flash_message": None if sync_error else "API-Key und Verknüpfung entfernt.",
                 },
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=(
+                    status.HTTP_503_SERVICE_UNAVAILABLE if sync_error else status.HTTP_200_OK
+                ),
             )
 
         access_status = checker(
@@ -525,6 +579,18 @@ def create_client_app(
             bootstrap.openproject.project_id,
         )
         fastapi_app.state.latest_access_status = access_status
+        sync_error = await _sync_openproject_identity(updated_session, access_status)
+        if sync_error:
+            return templates.TemplateResponse(
+                request,
+                "client/settings.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "settings", updated_session),
+                    "api_key_error": sync_error,
+                    "flash_message": None,
+                },
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         if not access_status.ok:
             return templates.TemplateResponse(
                 request,
@@ -552,20 +618,36 @@ def create_client_app(
         session, bootstrap, is_offline = await resolve_client_state(store, srv)
         if session is None or bootstrap is None:
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
-        _, access_status = _check_access_for_run(session, bootstrap)
+        effective_key, _source = resolve_effective_api_key(session, cfg)
+        access_status = checker(
+            bootstrap.openproject.base_url,
+            effective_key,
+            bootstrap.openproject.project_id,
+        )
+        fastapi_app.state.latest_access_status = access_status
+        sync_error = await _sync_openproject_identity(session, access_status)
         return templates.TemplateResponse(
             request,
             "client/settings.html",
             {
                 **_base_ctx(bootstrap, is_offline, "settings", session),
                 "api_key_error": (
-                    None
-                    if access_status.ok
-                    else f"{access_status.message} {access_status.hint}".strip()
+                    sync_error
+                    or (
+                        None
+                        if access_status.ok
+                        else f"{access_status.message} {access_status.hint}".strip()
+                    )
                 ),
-                "flash_message": access_status.message if access_status.ok else None,
+                "flash_message": (
+                    access_status.message if access_status.ok and not sync_error else None
+                ),
             },
-            status_code=status.HTTP_200_OK if access_status.ok else status.HTTP_400_BAD_REQUEST,
+            status_code=(
+                status.HTTP_503_SERVICE_UNAVAILABLE
+                if sync_error
+                else (status.HTTP_200_OK if access_status.ok else status.HTTP_400_BAD_REQUEST)
+            ),
         )
 
     @fastapi_app.get("/events/stream")

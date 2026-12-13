@@ -48,6 +48,10 @@
     {{ icon("key") }}
     <span>Lokale Einstellungen</span>
   </a>
+  <a href="{{ bootstrap.openproject.base_url }}" target="_blank" rel="noopener noreferrer">
+    {{ icon("external_link") }}
+    <span>OpenProject öffnen</span>
+  </a>
 </nav>
 {% endblock %}
 
@@ -55,7 +59,7 @@
 <span class="ds-avatar" aria-hidden="true">{{ bootstrap.display_name[:2]|upper }}</span>
 <div class="ds-stack" style="gap: 2px; min-width: 0;">
   <strong>{{ bootstrap.display_name }}</strong>
-  <small>Projekt #{{ bootstrap.openproject.project_id }}</small>
+  <small>{% if bootstrap.openproject.project_id %}Projekt #{{ bootstrap.openproject.project_id }}{% else %}Projekt noch nicht zugewiesen{% endif %}</small>
 </div>
 {% endblock %}
 

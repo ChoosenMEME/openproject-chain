@@ -100,7 +100,9 @@ Ohne Docker speichert der Server seine Datenbank standardmäßig unter `./data/s
 
 Das idempotente Provisionierungs-Skript `scripts/provision_from_csv.py` (auch als `openproject-chain provision-csv` verfügbar) legt Benutzer, Projekte, Projektmitgliedschaften, Arbeitspakete, Abhängigkeiten und Betreuerkommentare über den Server-Admin-`OPENPROJECT_API_KEY` in OpenProject 18 an – und übernimmt optional mit `--sync-server-db` die Zuordnung direkt in `server.sqlite`.
 
-Mit `--sync-server-db` entstehen vorbereitete Projektplätze. Teilnehmende wählen bei ihrer ersten Anmeldung einen freien Platz und legen ihren Anzeigenamen selbst fest. Der Platz kann nur einmal übernommen werden. Ein späterer CSV-Sync aktualisiert die Projektdaten, ohne den selbst gewählten Namen zu überschreiben. Alternativ können Sie Projektplätze im Instructor-Webinterface anlegen.
+Mit `--sync-server-db` werden vorhandene Projektzuweisungen weiter in `server.sqlite` übernommen. Neue Teilnehmerprofile entstehen beim ersten Client-Start ausschließlich durch Eingabe eines freien Benutzernamens; ein vorhandener Name oder vorbereiteter Platz kann aus Sicherheitsgründen nicht allein durch Namenseingabe übernommen werden. Weisen Sie dem neuen Profil im Instructor-Webinterface das passende Projekt zu. Bereits aktive Profile und deren Aufgabenfortschritt bleiben erhalten. Bei einem Gerätewechsel widerrufen Sie die alte Sitzung über „Session zurücksetzen“ und geben den angezeigten einmaligen Wiederherstellungscode direkt an die betreffende Person weiter. Der Code wird nur als Hash gespeichert und kann unter `/recover` genau einmal verwendet werden.
+
+Die OpenProject-Adresse wird weiterhin nur serverseitig über `OPENPROJECT_BASE_URL` festgelegt und im Client-Bootstrap übertragen. Der Client bietet „OpenProject öffnen“ in Navigation und Einstellungen als externen Link an. Persönliche API-Keys bleiben lokal; nach erfolgreichem Aufruf von `/api/v3/users/me` erhält der Kursserver lediglich Benutzer-ID und Login für die Instructor-Übersicht. Ohne API-Key können Teilnehmer weiterhin Kursinhalte und Umfragen nutzen. Für OpenProject-Aufgaben benötigt das Profil zusätzlich eine Projektzuweisung. Admin-API-Keys werden niemals über Client-Endpunkte ausgeliefert.
 
 ### Spaltenschema `users.csv` (Beispiel: `scripts/examples/users.example.csv`)
 
@@ -111,7 +113,7 @@ Mit `--sync-server-db` entstehen vorbereitete Projektplätze. Teilnehmende wähl
 | `last_name` | Ja | Nachname |
 | `email` | Ja | Eindeutige E-Mail-Adresse |
 | `password` | Ja | Initialpasswort in OpenProject |
-| `display_name` | Ja | Vorläufiger Anzeigename für den vorbereiteten Projektplatz; Teilnehmende können bei der ersten Anmeldung einen eigenen wählen |
+| `display_name` | Ja | Anzeigename für den vorbereiteten Datenbankeintrag; ein Client kann diesen Eintrag nicht allein durch Namenseingabe übernehmen |
 | `admin` | Nein | `true` / `false` (Standard: `false`) |
 | `status` | Nein | `active`, `locked` oder `invited` (Standard: `active`) |
 | `language` | Nein | OpenProject-Sprache, standardmäßig `de`; muss in der Instanz aktiviert sein |
@@ -172,7 +174,7 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 
 ### Instructor-Webinterface (`/instructor`)
 
-- **Teilnehmer manuell verwalten:** Anzeigenamen (`display_name`) und zugewiesene `openproject_project_id` anlegen, bearbeiten, löschen oder bei einem Gerätewechsel die aktive Client-Session mit **„Session zurücksetzen“** freigeben.
+- **Teilnehmer manuell verwalten:** Anzeigenamen (`display_name`) und zugewiesene `openproject_project_id` anlegen, bearbeiten, löschen oder bei einem Gerätewechsel einen einmaligen Wiederherstellungscode ausgeben. Weisen Sie neu angelegten Client-Profilen das Projekt nach der ersten Anmeldung zu.
 - **Aufgaben-Freischaltung (`1A`–`2C`):** Jede Stufe einzeln freischalten oder sperren – alle verbundenen Clients erhalten die Änderung sofort per SSE.
 - **OpenProject-Szenario-Steuerung:** **Seed Stage 1**, **Seed Stage 2** (Eskalationskommentar auf `WP-06`) und **Reset** für alle Projekte oder einzelne Teilnehmer.
 - **Live-Fortschrittsmatrix:** Echtzeit-Übersicht aller Teilnehmer, deren Session-Status (`Aktiv` / `Offen`) und des Status jeder Aufgabenstufe (`Gesperrt`, `Bereit`, `Läuft`, `Validierungsfehler`, `Wartet auf HITL`, `Abgeschlossen`, `Abgebrochen`).
@@ -204,15 +206,16 @@ Unter **`/instructor/polls`** verwalten Sie Fragen mit Live-Auswertung. Daten li
 | Methode & Pfad | Auth | Zweck |
 |---|---|---|
 | `GET /health` | Offen | Health-Check |
-| `GET /api/v1/client/available-projects` | Offen | Noch nicht übernommene Projektplätze für die Erstanmeldung |
-| `POST /api/v1/client/login` | Offen (Rate-Limit) | Erstanmeldung mit selbst gewähltem `display_name` und vorbereitetem `project_id` oder erneute Anmeldung mit bekanntem Namen; liefert `session_token` & Bootstrap (ohne OpenProject-API-Key) |
+| `POST /api/v1/client/login` | Offen (Rate-Limit) | Erstes Anlegen eines isolierten Teilnehmerprofils mit freiem `display_name`; liefert `session_token` & Bootstrap (ohne OpenProject-API-Key) |
+| `POST /api/v1/client/recover` | Offen (Rate-Limit) | Einmaligen Instructor-Code gegen ein neues Sitzungstoken für dasselbe Profil tauschen |
 | `GET /api/v1/client/bootstrap` | Client Bearer | Aktuelle Projekt-/Szenario-Parameter & `unlocked_tasks` |
+| `PUT /api/v1/client/openproject-identity` | Client Bearer | Geprüfte OpenProject-Benutzer-ID und Login synchronisieren oder Verknüpfung entfernen; kein API-Key |
 | `GET /api/v1/client/events` | Client Bearer | SSE-Stream für Live-Freischaltungen (`task_unlocked` / `task_locked`) |
 | `POST /api/v1/client/runs` | Client Bearer | Run-Status & Metriken für Matrix und Plenumsvergleich melden |
 | `GET /api/v1/instructor/dashboard` | Instructor-Cookie | Aggregierte Matrix & Plenumsdaten |
 | `POST /api/v1/instructor/participants` | Instructor-Cookie | Teilnehmer manuell anlegen |
 | `PATCH /api/v1/instructor/participants/{id}` | Instructor-Cookie | Teilnehmer / Projektzuweisung bearbeiten |
-| `POST /api/v1/instructor/participants/{id}/reset-session` | Instructor-Cookie | Aktive Client-Session für Gerätewechsel zurücksetzen |
+| `POST /api/v1/instructor/participants/{id}/reset-session` | Instructor-Cookie | Alte Sitzung widerrufen und einmaligen Wiederherstellungscode ausgeben |
 | `DELETE /api/v1/instructor/participants/{id}` | Instructor-Cookie | Teilnehmer löschen |
 | `PATCH /api/v1/instructor/tasks/{task_id}` | Instructor-Cookie | Aufgabenstufe freischalten/sperren + SSE-Broadcast |
 | `POST /api/v1/instructor/seed` | Instructor-Cookie | Stage 1, Stage 2 oder Reset ausführen |

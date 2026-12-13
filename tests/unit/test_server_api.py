@@ -6,12 +6,13 @@ import sqlite3
 from pathlib import Path
 from typing import Literal
 
+import pytest
 from fastapi.testclient import TestClient
 
 from openproject_chain.clients.seeding import SeedResult
 from openproject_chain.config import ServerSettings
 from openproject_chain.server.app import create_server_app
-from openproject_chain.server.database import ServerDatabase
+from openproject_chain.server.database import DuplicateDisplayNameError, ServerDatabase
 from openproject_chain.server.security import RateLimiter, hash_password
 
 
@@ -59,55 +60,26 @@ def _make_test_client(
     return TestClient(app), db, prov
 
 
-def test_login_uses_prepared_projects_and_never_leaks_api_key(tmp_path: Path) -> None:
+def test_login_creates_private_profile_and_never_leaks_api_key(tmp_path: Path) -> None:
     client, db, _prov = _make_test_client(tmp_path)
-
-    # 1. Unknown participant -> 404 and NO participant created in DB
-    missing = client.post("/api/v1/client/login", json={"display_name": "Unknown User"})
-    assert missing.status_code == 404
-    assert "Name unbekannt" in missing.json()["detail"]
-    assert db.list_participants() == []
-
-    # 2. The old registration endpoint is unused; first login claims a project.
     assert client.post("/api/v1/client/register", json={"display_name": "Ada"}).status_code == 404
+    assert client.get("/api/v1/client/available-projects").status_code == 404
 
-    # 3. Instructor creates participant manually
-    db.create_participant(
-        display_name="Ada Lovelace",
-        project_id=1001,
-        project_identifier="ws-ada",
-        project_name="Workshop Ada",
-    )
-    projects = client.get("/api/v1/client/available-projects")
-    assert projects.status_code == 200
-    assert projects.json() == [
-        {
-            "project_id": 1001,
-            "project_identifier": "ws-ada",
-            "project_name": "Workshop Ada",
-        }
-    ]
-
-    # 4. Case-insensitive login succeeds and NEVER returns server OPENPROJECT_API_KEY
-    login = client.post("/api/v1/client/login", json={"display_name": "  ada lovelace  "})
+    login = client.post("/api/v1/client/login", json={"display_name": "  Ada Lovelace  "})
     assert login.status_code == 200
     data = login.json()
     assert data["display_name"] == "Ada Lovelace"
     assert data["session_token"]
-    assert data["openproject"]["project_id"] == 1001
+    assert data["openproject"]["project_id"] == 0
     assert "api_key" not in data["openproject"]
     assert "server-admin-secret-key" not in login.text
     assert data["scenario"]["remaining_workdays"] == 30
     assert data["unlocked_tasks"] == []
-    assert client.get("/api/v1/client/available-projects").json() == []
 
     token = data["session_token"]
-
-    # 5. Double login while session is active -> 409 Conflict
-    dup_login = client.post("/api/v1/client/login", json={"display_name": "Ada Lovelace"})
+    dup_login = client.post("/api/v1/client/login", json={"display_name": "ada lovelace"})
     assert dup_login.status_code == 409
 
-    # 6. Bearer auth required on bootstrap & runs; bootstrap also never leaks api_key
     assert client.get("/api/v1/client/bootstrap").status_code == 401
     assert (
         client.get(
@@ -122,7 +94,7 @@ def test_login_uses_prepared_projects_and_never_leaks_api_key(tmp_path: Path) ->
         headers={"Authorization": f"Bearer {token}"},
     )
     assert boot.status_code == 200
-    assert boot.json()["openproject"]["project_id"] == 1001
+    assert boot.json()["openproject"]["project_id"] == 0
     assert "api_key" not in boot.json()["openproject"]
     assert "server-admin-secret-key" not in boot.text
 
@@ -144,52 +116,30 @@ def test_login_uses_prepared_projects_and_never_leaks_api_key(tmp_path: Path) ->
     assert run_resp.json()["run_status"] == "completed"
 
 
-def test_first_login_claims_project_with_chosen_name(tmp_path: Path) -> None:
+def test_name_cannot_claim_existing_profile_or_project(tmp_path: Path) -> None:
     client, db, _prov = _make_test_client(tmp_path)
     placeholder = db.create_participant(
         display_name="Platzhalter", project_id=1001, project_name="Mein Projekt"
     )
-    db.create_participant(display_name="Andere Person", project_id=1002)
-
-    claim = client.post(
-        "/api/v1/client/login",
-        json={"display_name": "Eigener Name", "project_id": 1001},
+    assert (
+        client.post("/api/v1/client/login", json={"display_name": "Platzhalter"}).status_code == 409
     )
+    claim = client.post("/api/v1/client/login", json={"display_name": "Eigener Name"})
     assert claim.status_code == 200
-    assert claim.json()["display_name"] == "Eigener Name"
-    assert claim.json()["openproject"]["project_id"] == 1001
-    assert db.get_participant_by_id(placeholder.id).display_name == "Eigener Name"  # type: ignore[union-attr]
+    assert claim.json()["openproject"]["project_id"] == 0
+    assert db.get_participant_by_id(placeholder.id).display_name == "Platzhalter"  # type: ignore[union-attr]
     assert len(db.list_participants()) == 2
-    synced, sync_status = db.upsert_participant(
-        display_name="Platzhalter", project_id=1001, project_name="Aktualisiertes Projekt"
+    other = client.post(
+        "/api/v1/client/login", json={"display_name": "Noch jemand", "project_id": 1001}
     )
-    assert sync_status == "updated"
-    assert synced.id == placeholder.id
-    assert synced.display_name == "Eigener Name"
-    assert synced.project_name == "Aktualisiertes Projekt"
-    assert len(db.list_participants()) == 2
-    assert [p["project_id"] for p in client.get("/api/v1/client/available-projects").json()] == [
-        1002
-    ]
-
-    duplicate = client.post(
-        "/api/v1/client/login",
-        json={"display_name": "Noch jemand", "project_id": 1001},
+    assert other.status_code == 422
+    assert (
+        client.post("/api/v1/client/login", json={"display_name": "Eigener Name"}).status_code
+        == 409
     )
-    assert duplicate.status_code == 409
-    wrong_project = client.post(
-        "/api/v1/client/login",
-        json={"display_name": "Eigener Name", "project_id": 1002},
-    )
-    assert wrong_project.status_code == 409
-
-    assert db.reset_participant_session(placeholder.id)
-    assert [p["project_id"] for p in client.get("/api/v1/client/available-projects").json()] == [
-        1002
-    ]
-    again = client.post("/api/v1/client/login", json={"display_name": "eigener name"})
-    assert again.status_code == 200
-    assert again.json()["participant_id"] == placeholder.id
+    with pytest.raises(DuplicateDisplayNameError):
+        db.upsert_participant("Eigener Name", project_id=1002)
+    assert db.get_participant_by_id(claim.json()["participant_id"]).project_id == 0  # type: ignore[union-attr]
 
 
 def test_existing_database_migrates_claim_state(tmp_path: Path) -> None:
@@ -222,9 +172,9 @@ def test_existing_database_migrates_claim_state(tmp_path: Path) -> None:
             ],
         )
     db = ServerDatabase(db_path)
-    assert [p.project_id for p in db.list_available_projects()] == [2]
+    assert len(db.list_participants()) == 2
     assert db.reset_participant_session(1)
-    assert [p.project_id for p in db.list_available_projects()] == [2]
+    assert db.get_participant_by_id(1).has_active_session is False  # type: ignore[union-attr]
 
 
 def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Path) -> None:
@@ -248,13 +198,10 @@ def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Pat
     assert login.json()["authenticated"] is True
 
     # Create Grace via instructor API
-    created = client.post(
-        "/api/v1/instructor/participants",
-        json={"display_name": "Grace Hopper", "project_id": 42},
-    )
-    assert created.status_code == 201
-    pid = created.json()["id"]
-    assert created.json()["project_identifier"] == "project-42"
+    first_login = client.post("/api/v1/client/login", json={"display_name": "Grace Hopper"})
+    assert first_login.status_code == 200
+    old_token = first_login.json()["session_token"]
+    pid = first_login.json()["participant_id"]
 
     # Duplicate display_name -> 409
     dup_create = client.post(
@@ -272,12 +219,7 @@ def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Pat
     assert edited.json()["project_id"] == 44
     assert edited.json()["project_identifier"] == "ws-grace"
 
-    # Grace logs in on device 1
-    first_login = client.post("/api/v1/client/login", json={"display_name": "Grace Hopper"})
-    assert first_login.status_code == 200
-    old_token = first_login.json()["session_token"]
-
-    # Reset session -> old token invalidated -> new login on device 2 succeeds
+    # Reset session revokes the token; the name alone never restores the profile.
     reset_resp = client.post(f"/api/v1/instructor/participants/{pid}/reset-session")
     assert reset_resp.status_code == 200
     assert reset_resp.json()["reset"] is True
@@ -290,9 +232,7 @@ def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Pat
     )
 
     second_login = client.post("/api/v1/client/login", json={"display_name": "Grace Hopper"})
-    assert second_login.status_code == 200
-    new_token = second_login.json()["session_token"]
-    assert new_token != old_token
+    assert second_login.status_code == 409
 
     # Seed Stage 2
     seed_resp = client.post(
@@ -308,7 +248,7 @@ def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Pat
     assert dash.status_code == 200
     dash_data = dash.json()
     assert len(dash_data["participants"]) == 1
-    assert dash_data["participants"][0]["has_active_session"] is True
+    assert dash_data["participants"][0]["has_active_session"] is False
 
     # Delete participant -> token invalidated
     del_resp = client.delete(f"/api/v1/instructor/participants/{pid}")
@@ -317,7 +257,7 @@ def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Pat
     assert (
         client.get(
             "/api/v1/client/bootstrap",
-            headers={"Authorization": f"Bearer {new_token}"},
+            headers={"Authorization": f"Bearer {old_token}"},
         ).status_code
         == 401
     )
@@ -325,6 +265,71 @@ def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Pat
 
 def test_login_rate_limiter_enforced(tmp_path: Path) -> None:
     client, _db, _prov = _make_test_client(tmp_path, rate_limit=2)
-    assert client.post("/api/v1/client/login", json={"display_name": "U1"}).status_code == 404
-    assert client.post("/api/v1/client/login", json={"display_name": "U2"}).status_code == 404
+    assert client.post("/api/v1/client/login", json={"display_name": "U1"}).status_code == 200
+    assert client.post("/api/v1/client/login", json={"display_name": "U2"}).status_code == 200
     assert client.post("/api/v1/client/login", json={"display_name": "U3"}).status_code == 429
+
+
+def test_openproject_identity_is_bound_to_session_and_can_be_replaced(tmp_path: Path) -> None:
+    client, db, _ = _make_test_client(tmp_path)
+    alice = client.post("/api/v1/client/login", json={"display_name": "Alice"}).json()
+    bob = client.post("/api/v1/client/login", json={"display_name": "Bob"}).json()
+    url = "/api/v1/client/openproject-identity"
+    alice_auth = {"Authorization": f"Bearer {alice['session_token']}"}
+    bob_auth = {"Authorization": f"Bearer {bob['session_token']}"}
+    assert client.put(url, json={"user_id": 12, "login": "alice.op"}).status_code == 401
+    assert client.put(url, headers=alice_auth, json={"user_id": 12}).status_code == 422
+    assert (
+        client.put(
+            url,
+            headers=alice_auth,
+            json={"user_id": 12, "login": "alice.op", "api_key": "must-not-send"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(url, headers=alice_auth, json={"user_id": 12, "login": "alice.op"}).status_code
+        == 200
+    )
+    assert (
+        client.put(url, headers=bob_auth, json={"user_id": 12, "login": "fake"}).status_code == 409
+    )
+    assert db.get_participant_by_id(bob["participant_id"]).openproject_login is None  # type: ignore[union-attr]
+    changed = client.put(url, headers=alice_auth, json={"user_id": 13, "login": "alice.new"})
+    assert changed.status_code == 200
+    assert changed.json()["openproject_user_id"] == 13
+    assert (
+        client.put(url, headers=alice_auth, json={"user_id": None, "login": None}).status_code
+        == 200
+    )
+    assert db.get_participant_by_id(alice["participant_id"]).openproject_login is None  # type: ignore[union-attr]
+
+    client.post(
+        "/api/v1/instructor/login", json={"username": "instructor", "password": "super-secret-pw"}
+    )
+    assert (
+        client.get("/api/v1/instructor/dashboard").json()["participants"][0]["openproject_login"]
+        is None
+    )
+
+
+def test_recovery_code_is_one_time_and_preserves_profile(tmp_path: Path) -> None:
+    client, db, _ = _make_test_client(tmp_path)
+    first = client.post("/api/v1/client/login", json={"display_name": "Alice"}).json()
+    pid = first["participant_id"]
+    auth = {"Authorization": f"Bearer {first['session_token']}"}
+    assert client.post(f"/api/v1/instructor/participants/{pid}/reset-session").status_code == 401
+    client.post(
+        "/api/v1/instructor/login", json={"username": "instructor", "password": "super-secret-pw"}
+    )
+    reset = client.post(f"/api/v1/instructor/participants/{pid}/reset-session")
+    code = reset.json()["recovery_code"]
+    assert code not in db.db_path.read_bytes().decode("utf-8", errors="ignore")
+    assert client.get("/api/v1/client/bootstrap", headers=auth).status_code == 401
+    assert client.post("/api/v1/client/login", json={"display_name": "Alice"}).status_code == 409
+    recovered = client.post("/api/v1/client/recover", json={"recovery_code": code})
+    assert recovered.status_code == 200
+    assert recovered.json()["participant_id"] == pid
+    assert recovered.json()["session_token"] != first["session_token"]
+    assert client.post("/api/v1/client/recover", json={"recovery_code": code}).status_code == 401
+    assert db.get_participant_by_id(pid).has_active_session is True  # type: ignore[union-attr]

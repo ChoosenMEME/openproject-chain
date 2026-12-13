@@ -87,7 +87,7 @@
   <article class="ds-card">
     <small>Aktive Client-Sessions</small>
     <p class="ds-metric">{{ active_sessions }} / {{ dashboard.participants|length }}</p>
-    <small>Bei Gerätewechsel Session zurücksetzen</small>
+    <small>Bei Gerätewechsel Wiederherstellungscode ausgeben</small>
   </article>
   <article class="ds-card">
     <small>Freigeschaltete Aufgaben</small>
@@ -216,7 +216,7 @@
     <table class="ds-table">
       <thead>
         <tr>
-          <th scope="col">Teilnehmer</th>
+          <th scope="col">Benutzername · OpenProject-Benutzer</th>
           <th scope="col">OpenProject</th>
           <th scope="col">Session</th>
           {% for tid in task_ids %}
@@ -228,8 +228,8 @@
       <tbody>
         {% for p in dashboard.participants %}
         <tr>
-          <td><strong>{{ p.display_name }}</strong></td>
-          <td><code class="opc-code">#{{ p.project_id }}</code> <small>{{ p.project_identifier }}</small></td>
+          <td><span class="ds-row"><strong>{{ p.display_name }}</strong><span aria-hidden="true">·</span><span>{{ p.openproject_login or "Nicht verknüpft" }}</span></span></td>
+          <td>{% if p.project_id %}<code class="opc-code">#{{ p.project_id }}</code> <small>{{ p.project_identifier }}</small>{% else %}<span class="ds-status warning">Nicht zugewiesen</span>{% endif %}</td>
           <td>
             <span class="ds-status {% if p.has_active_session %}success{% endif %}">
               {{ icon("check" if p.has_active_session else "lock") }}
@@ -252,7 +252,7 @@
                 <span>Bearbeiten</span>
               </button>
               <form method="post" action="/instructor/participants/{{ p.participant_id }}/reset-session">
-                <button type="submit" class="ds-btn" title="Aktive Client-Session für Gerätewechsel zurücksetzen">
+                <button type="submit" class="ds-btn" title="Aktive Client-Session widerrufen und einmaligen Wiederherstellungscode ausgeben">
                   {{ icon("refresh") }}
                   <span>Session zurücksetzen</span>
                 </button>

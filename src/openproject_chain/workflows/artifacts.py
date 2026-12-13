@@ -61,8 +61,11 @@ def resolve_openproject_target(
     auth_scheme: AuthScheme = "bearer",
     current_date: date | None = None,
 ) -> ResolvedOpenProjectTarget:
-    """Resolve OpenProject connection with priority: CLI flags > client_session.json > Env."""
+    """Resolve OpenProject connection with priority: CLI flags > local session > Env."""
     session = _load_session_file(client_settings.session_file_path)
+    from openproject_chain.client_web.session_store import ClientSessionStore
+
+    local_session = ClientSessionStore(client_settings).load_session()
     op_session_raw = session.get("openproject")
     op_session: dict[str, Any] = op_session_raw if isinstance(op_session_raw, dict) else {}
     sc_session_raw = session.get("scenario")
@@ -92,7 +95,7 @@ def resolve_openproject_target(
     )
     resolved_api_key = (
         (api_key or "").strip()
-        or str(session.get("openproject_api_key") or "").strip()
+        or (local_session.openproject_api_key.strip() if local_session else "")
         or str(op_session.get("api_key") or "").strip()
         or env_api_key
     )

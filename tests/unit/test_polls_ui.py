@@ -242,9 +242,6 @@ def test_present_draft_shows_start_hint(tmp_path: Path) -> None:
 
 def _client_env(tmp_path: Path) -> tuple[Env, TestClient]:
     env = Env(tmp_path)
-    env.db.create_participant(
-        display_name="Ada Lovelace", project_id=1001, project_name="Workshop Ada"
-    )
     settings = ClientSettings(
         _env_file=None,  # type: ignore[call-arg]
         workshop_server_url="http://workshop.test",

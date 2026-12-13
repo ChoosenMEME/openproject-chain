@@ -16,9 +16,9 @@ from openproject_chain.config import ServerSettings, get_server_settings
 from openproject_chain.domain.calendar_utils import compute_deadline_date
 from openproject_chain.schemas.api import (
     TASK_IDS,
-    AvailableProject,
     ClientBootstrapResponse,
     ClientLoginRequest,
+    ClientRecoveryRequest,
     ClientRunReportRequest,
     ClientSessionResponse,
     InstructorDashboardResponse,
@@ -27,6 +27,7 @@ from openproject_chain.schemas.api import (
     InstructorSeedRequest,
     InstructorTaskToggleRequest,
     OpenProjectBootstrapConfig,
+    OpenProjectIdentityUpdate,
     ScenarioBootstrapConfig,
     SSEEventPayload,
     TaskId,
@@ -34,7 +35,6 @@ from openproject_chain.schemas.api import (
 from openproject_chain.server.database import (
     DuplicateDisplayNameError,
     ParticipantRecord,
-    ProjectUnavailableError,
     ServerDatabase,
 )
 from openproject_chain.server.poll_routes import register_poll_api
@@ -169,67 +169,68 @@ def create_server_app(
         """Return service health status."""
         return {"status": "ok", "service": "server", "version": __version__}
 
-    @fastapi_app.get("/api/v1/client/available-projects", response_model=list[AvailableProject])
-    def available_client_projects() -> list[AvailableProject]:
-        """List prepared projects that can be claimed at first login."""
-        return db.list_available_projects()
-
     @fastapi_app.post("/api/v1/client/login", response_model=ClientSessionResponse)
     def login_client(
         body: ClientLoginRequest,
         request: Request,
     ) -> ClientSessionResponse:
-        """Log in by existing name or claim a prepared project with a chosen name."""
+        """Create a persistent client identity without allowing name-based reentry."""
         _enforce_rate_limit(request, "login")
-        participant = db.get_participant_by_display_name(body.display_name)
-        if participant is None:
-            if body.project_id is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail=(
-                        "Name unbekannt. Bitte ein verfügbares Projekt für die "
-                        "Registrierung wählen."
-                    ),
-                )
-            raw_token = generate_session_token()
-            try:
-                participant = db.claim_project(
-                    body.project_id, body.display_name, hash_token(raw_token)
-                )
-            except (ProjectUnavailableError, DuplicateDisplayNameError) as exc:
-                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-            bootstrap = _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
-            return ClientSessionResponse(**bootstrap.model_dump(), session_token=raw_token)
-        if body.project_id is not None and body.project_id != participant.project_id:
+        if db.display_name_exists(body.display_name):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Dieser Anzeigename gehört zu einem anderen Projekt.",
+                detail="Dieser Benutzername ist bereits vergeben.",
             )
-        if participant.has_active_session:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    "Für diesen Teilnehmer ist bereits eine aktive Session vorhanden – "
-                    "bei Gerätewechsel bitte den Dozenten bitten, die Session zurückzusetzen."
-                ),
-            )
-
         raw_token = generate_session_token()
-        activated = db.activate_participant_session(participant.id, hash_token(raw_token))
-        if activated is None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    "Für diesen Teilnehmer ist bereits eine aktive Session vorhanden – "
-                    "bei Gerätewechsel bitte den Dozenten bitten, die Session zurückzusetzen."
-                ),
+        try:
+            participant = db.create_participant(
+                body.display_name,
+                project_id=0,
+                project_identifier="",
+                project_name="Noch kein Projekt zugewiesen",
+                session_token_hash=hash_token(raw_token),
             )
-
-        bootstrap = _build_bootstrap_response(activated, cfg, db.get_unlocked_tasks())
+        except DuplicateDisplayNameError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        bootstrap = _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
         return ClientSessionResponse(
             **bootstrap.model_dump(),
             session_token=raw_token,
         )
+
+    @fastapi_app.put("/api/v1/client/openproject-identity", response_model=ParticipantRecord)
+    def set_client_openproject_identity(
+        body: OpenProjectIdentityUpdate,
+        participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
+    ) -> ParticipantRecord:
+        """Record or clear the OpenProject identity verified by this client."""
+        if (body.user_id is None) != (body.login is None or not body.login):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Benutzer-ID und Benutzername müssen gemeinsam gesetzt werden.",
+            )
+        try:
+            return db.update_openproject_identity(
+                participant.id, body.user_id, body.login, cfg.openproject_base_url.rstrip("/")
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+    @fastapi_app.post("/api/v1/client/recover", response_model=ClientSessionResponse)
+    def recover_client(body: ClientRecoveryRequest, request: Request) -> ClientSessionResponse:
+        """Redeem an instructor-issued code exactly once for an existing profile."""
+        _enforce_rate_limit(request, "login")
+        raw_token = generate_session_token()
+        participant = db.redeem_recovery_token(
+            hash_token(body.recovery_code.strip()), hash_token(raw_token)
+        )
+        if participant is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Ungültiger Wiederherstellungscode.",
+            )
+        bootstrap = _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
+        return ClientSessionResponse(**bootstrap.model_dump(), session_token=raw_token)
 
     @fastapi_app.get("/api/v1/client/bootstrap", response_model=ClientBootstrapResponse)
     def get_client_bootstrap(
@@ -398,15 +399,18 @@ def create_server_app(
     @fastapi_app.post("/api/v1/instructor/participants/{participant_id}/reset-session")
     def reset_participant_session_endpoint(
         participant_id: int,
+        response: Response,
         _instructor: str = Depends(_require_instructor),
     ) -> dict[str, Any]:
-        """Invalidate a participant's active session token for device switching."""
-        if not db.reset_participant_session(participant_id):
+        """Revoke a session and issue a one-time recovery code for device switching."""
+        recovery_code = generate_session_token()
+        if not db.issue_recovery_token(participant_id, hash_token(recovery_code)):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Participant {participant_id} not found.",
             )
-        return {"reset": True, "participant_id": participant_id}
+        response.headers["Cache-Control"] = "no-store"
+        return {"reset": True, "participant_id": participant_id, "recovery_code": recovery_code}
 
     @fastapi_app.delete("/api/v1/instructor/participants/{participant_id}")
     def delete_participant_endpoint(

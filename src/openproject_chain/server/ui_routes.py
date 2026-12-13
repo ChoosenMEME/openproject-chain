@@ -22,6 +22,8 @@ from openproject_chain.server.provisioning import ProjectProvisioner
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
     create_instructor_session_token,
+    generate_session_token,
+    hash_token,
     verify_instructor_session_token,
     verify_password,
 )
@@ -261,21 +263,27 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             return RedirectResponse(url="/instructor/login", status_code=status.HTTP_303_SEE_OTHER)
         db: ServerDatabase = fastapi_app.state.database
         participant = db.get_participant_by_id(participant_id)
-        if participant is None or not db.reset_participant_session(participant_id):
+        recovery_code = generate_session_token()
+        if participant is None or not db.issue_recovery_token(
+            participant_id, hash_token(recovery_code)
+        ):
             return _render_dashboard(
                 request,
                 username,
                 flash_message=f"Teilnehmer {participant_id} wurde nicht gefunden.",
                 flash_variant="danger",
             )
-        return _render_dashboard(
+        result = _render_dashboard(
             request,
             username,
             flash_message=(
                 f"Session für '{participant.display_name}' zurückgesetzt. "
-                "Erneute Anmeldung auf einem neuen Gerät ist möglich."
+                f"Einmaliger Wiederherstellungscode: {recovery_code} "
+                "Bitte jetzt sicher an die betreffende Person übergeben."
             ),
         )
+        result.headers["Cache-Control"] = "no-store"
+        return result
 
     @fastapi_app.post("/instructor/participants/{participant_id}/delete")
     def instructor_delete_participant_form(

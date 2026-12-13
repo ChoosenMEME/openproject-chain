@@ -23,6 +23,24 @@ from openproject_chain.schemas import (
     ScenarioBootstrapConfig,
     SSEEventPayload,
 )
+from openproject_chain.schemas.api import validate_openproject_base_url
+
+
+def test_openproject_url_rejects_non_http_or_credentials() -> None:
+    assert (
+        validate_openproject_base_url("https://op.example.com/path/")
+        == "https://op.example.com/path"
+    )
+    for invalid in (
+        "javascript:alert(1)",
+        "ftp://op.example.com",
+        "https://user:secret@op.example.com",
+        "https://op.example.com/?key=secret",
+        "https://op.example.com:invalid",
+        "https://op.example.com:70000",
+    ):
+        with pytest.raises(ValueError):
+            validate_openproject_base_url(invalid)
 
 
 def test_change_proposal_valid_actions() -> None:

@@ -94,9 +94,11 @@ async def test_instructor_ui_login_crud_unlock_reset_session_seed_and_delete(
     assert updated is not None
     assert updated.project_id == 43
 
-    # Participant logs in -> active session -> instructor resets session
+    # A prepared name cannot be claimed by entering it. The instructor can still revoke
+    # an existing session for an already provisioned profile.
     login_resp = client.post("/api/v1/client/login", json={"display_name": "Ada Byron"})
-    assert login_resp.status_code == 200
+    assert login_resp.status_code == 409
+    assert db.activate_participant_session(pid, "existing-token-hash") is not None
     reset_page = client.post(f"/instructor/participants/{pid}/reset-session")
     assert reset_page.status_code == 200
     assert "Session für" in reset_page.text

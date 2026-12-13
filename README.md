@@ -109,9 +109,9 @@ Jeder Teilnehmer arbeitet mit seinem **eigenen** OpenProject-API-Key (der Worksh
 1. Melden Sie sich im Browser in OpenProject 18 an.
 2. Klicken Sie oben rechts auf Ihr Profilbild → **Mein Konto** → **Zugriffstoken** (*Access tokens*).
 3. Erstellen Sie unter **API** einen neuen Token (`+ API`) und kopieren Sie ihn.
-4. Melden Sie sich im Client zunächst mit Ihrem Anzeigenamen an. Hinterlegen und prüfen Sie den Key danach unter **Lokale Einstellungen** (Priorität 1, gespeichert in `data/client_session.json`) oder setzen Sie ihn lokal in `.env.client` als `OPENPROJECT_API_KEY=...` (Priorität 2, hilfreich für reine CLI-Läufe).
+4. Legen Sie im Client beim ersten Start einen freien Benutzernamen fest. Hinterlegen und prüfen Sie den Key danach unter **Lokale Einstellungen** (Priorität 1, verschlüsselt in `data/client_session.json`) oder setzen Sie ihn lokal in `.env.client` als `OPENPROJECT_API_KEY=...` (Priorität 2, hilfreich für reine CLI-Läufe).
 
-> **Datenschutz:** Ihr persönlicher `OPENPROJECT_API_KEY` verbleibt ausschließlich lokal auf Ihrem Rechner, wird **niemals** an den Workshop-Server gesendet, erscheint nicht in Logs und wird nicht im LangGraph-State (`checkpoints.sqlite`) gespeichert.
+> **Datenschutz:** Ihr persönlicher `OPENPROJECT_API_KEY` verbleibt auf dem lokalen Client. Die UI speichert ihn verschlüsselt mit `data/client_secret.key` im Client-Datenverzeichnis; sichern Sie beide Dateien gemeinsam und schützen Sie das Datenverzeichnis vor fremdem Zugriff. Der Schlüssel wird niemals an den Workshop-Server gesendet. Nach der Prüfung über `/api/v3/users/me` werden nur OpenProject-Benutzer-ID und Benutzername synchronisiert. Die optionale `.env.client`-Variante ist eine Klartext-Konfiguration und sollte entsprechend geschützt werden.
 
 ---
 
@@ -119,8 +119,9 @@ Jeder Teilnehmer arbeitet mit seinem **eigenen** OpenProject-API-Key (der Worksh
 
 Nach dem Start unter `http://localhost:8080` stehen folgende Bereiche bereit:
 
-- **Workshop-Anmeldung (`/`)**: Beim ersten Mal ein vorbereitetes Projekt auswählen und den Anzeigenamen selbst festlegen. Danach genügt der gewählte Name (Groß-/Kleinschreibung wird ignoriert). Ein OpenProject-API-Key ist für die Anmeldung nicht nötig.
-- **Lokale Einstellungen (`/settings`)**: Nach der Anmeldung Ihren persönlichen OpenProject-API-Key eingeben, ändern oder prüfen (ohne Server-Übertragung), Verbindungs-Check gegen das zugewiesene Projekt sowie lokales Abmelden (`client_session.json` löschen). Aufgaben mit OpenProject-Zugriff erfordern einen gültigen Key.
+- **Workshop-Anmeldung (`/`)**: Beim ersten Start nur einen freien Benutzernamen festlegen. Das Profil erhält eine eindeutige ID und ein lokal gespeichertes Sitzungstoken. Ein fremder oder bereits vergebener Name öffnet kein bestehendes Profil. Es gibt weder Teilnehmerpasswort noch OAuth oder API-Key-Anmeldung. Der Instructor weist dem Profil das passende Projekt zu. Ohne OpenProject-Key bleiben Kursinhalte und Umfragen nutzbar.
+- **Lokale Einstellungen (`/settings`)**: Persönlichen OpenProject-API-Key eingeben, ändern, entfernen oder prüfen. Der Server erhält nur die geprüfte OpenProject-Identität. Aufgaben mit OpenProject-Zugriff benötigen einen gültigen Key und ein zugewiesenes Projekt. Nach lokalem Abmelden oder Geräteverlust gibt der Instructor über „Session zurücksetzen“ einen einmaligen Code aus; unter `/recover` wird damit dasselbe Profil wiederhergestellt. Der Code ist nach Gebrauch ungültig.
+- **OpenProject öffnen**: Der Link steht in der Hauptnavigation und den lokalen Einstellungen auch ohne API-Key bereit. Sein Ziel kommt ausschließlich aus der gültigen HTTP(S)-Adresse in `GET /api/v1/client/bootstrap` und folgt Änderungen der Server-Konfiguration. Der Link öffnet einen neuen Tab ohne Zugangsdaten.
 - **Dynamische Aufgaben-Navigation & SSE**: Sobald der Dozent eine Aufgabenstufe (`1A`–`2C`) freischaltet, werden die gesperrten Menüpunkte und Dashboard-Buttons live per Server-Sent Events (SSE) aktualisiert. Ist der Workshop-Server vorübergehend nicht erreichbar, greift der Offline-Cache (`client_state_cache.json`).
 - **Dark-/Light-Mode**: Umschalter im Header (Standard: Light Mode, persistent in `localStorage`).
 - **Übersicht (`/dashboard`)**: Zeigt Ihr zugewiesenes OpenProject-Projekt, die Szenario-Rahmendaten (aktuelles Datum, Planungsbudget, feste Abgabefrist) und den Freischaltungsstatus aller fünf Aufgaben.
@@ -159,12 +160,8 @@ Alle Aufgaben und Checks lassen sich auch direkt im Terminal ausführen. Bei der
   Führen Sie einmalig `Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned` aus oder rufen Sie direkt `.\.venv\Scripts\openproject-chain.exe ui` auf.
 - **Port `8080` bereits belegt:**
   Starten Sie mit anderem Port: `openproject-chain ui --port 8090` (oder setzen Sie `CLIENT_UI_PORT=8090`).
-- **„Name unbekannt“ (HTTP `404`):**
-  Wählen Sie bei der ersten Anmeldung ein verfügbares Projekt aus. Bereits registrierte Teilnehmende geben ihren gewählten Namen ohne Projektauswahl ein.
-- **„Projekt ist nicht mehr verfügbar“ (HTTP `409`):**
-  Das Projekt wurde bereits übernommen. Bitten Sie den Dozenten, die Projektzuordnung zu prüfen.
-- **„Für diesen Teilnehmer ist bereits eine aktive Session vorhanden“ (HTTP `409`):**
-  Bei einem Gerätewechsel oder falls Sie `data/client_session.json` gelöscht haben, bitten Sie den Dozenten im Instructor-UI auf **„Session zurücksetzen“** zu klicken.
+- **„Dieser Benutzername ist bereits vergeben“ (HTTP `409`):**
+  Wählen Sie beim ersten Start einen anderen freien Namen. Wenn es Ihr bestehendes Profil ist, bitten Sie den Instructor um einen einmaligen Wiederherstellungscode und öffnen `/recover`. Der Name allein berechtigt nicht zum Zugriff.
 - **OpenProject-Authentifizierung fehlgeschlagen (HTTP `401`):**
   Der persönliche API-Key ist ungültig oder abgelaufen. Erstellen Sie in OpenProject unter *Mein Konto → Zugriffstoken* einen neuen Key und speichern Sie ihn unter `/settings`.
 - **Kein Zugriff auf das zugewiesene Projekt (HTTP `403` / `404`):**

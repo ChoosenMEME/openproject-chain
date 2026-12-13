@@ -9,6 +9,8 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from openproject_chain.schemas.api import validate_openproject_base_url
+
 DEFAULT_SCENARIO_CURRENT_DATE = date(2026, 12, 15)
 DEFAULT_REMAINING_WORKDAYS = 30
 DEFAULT_HOURS_PER_WORKDAY = 8.0
@@ -43,6 +45,11 @@ class ServerSettings(BaseSettings):
     log_level: str = DEFAULT_LOG_LEVEL
 
     data_dir: Path = Path("./data")
+
+    @field_validator("openproject_base_url")
+    @classmethod
+    def _valid_openproject_url(cls, value: str) -> str:
+        return validate_openproject_base_url(value)
 
     @field_validator("openproject_mcp_path")
     @classmethod

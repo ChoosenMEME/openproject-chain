@@ -12,7 +12,6 @@ from pydantic import BaseModel
 
 from openproject_chain.schemas.api import (
     TASK_IDS,
-    AvailableProject,
     ClientRunReportRequest,
     InstructorDashboardResponse,
     ParticipantMatrixEntry,
@@ -25,15 +24,14 @@ class DuplicateDisplayNameError(ValueError):
     """Raised when a participant display_name already exists (case-insensitive)."""
 
 
-class ProjectUnavailableError(ValueError):
-    """Raised when a prepared project has already been claimed or does not exist."""
-
-
 class ParticipantRecord(BaseModel):
     """Persisted workshop participant record."""
 
     id: int
     display_name: str
+    openproject_user_id: int | None = None
+    openproject_login: str | None = None
+    openproject_instance: str | None = None
     project_id: int
     project_identifier: str
     project_name: str
@@ -88,10 +86,14 @@ class ServerDatabase:
                     display_name TEXT NOT NULL,
                     display_name_normalized TEXT NOT NULL UNIQUE,
                     session_token_hash TEXT UNIQUE,
+                    recovery_token_hash TEXT UNIQUE,
                     project_id INTEGER NOT NULL,
                     project_identifier TEXT NOT NULL,
                     project_name TEXT NOT NULL,
                     name_claimed INTEGER NOT NULL DEFAULT 0,
+                    openproject_user_id INTEGER,
+                    openproject_login TEXT,
+                    openproject_instance TEXT,
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS task_runs (
@@ -152,6 +154,25 @@ class ServerDatabase:
                        )
                     """
                 )
+            if "openproject_user_id" not in columns:
+                conn.execute("ALTER TABLE participants ADD COLUMN openproject_user_id INTEGER")
+            if "openproject_login" not in columns:
+                conn.execute("ALTER TABLE participants ADD COLUMN openproject_login TEXT")
+            if "openproject_instance" not in columns:
+                conn.execute("ALTER TABLE participants ADD COLUMN openproject_instance TEXT")
+            if "recovery_token_hash" not in columns:
+                conn.execute("ALTER TABLE participants ADD COLUMN recovery_token_hash TEXT")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_participants_recovery_token "
+                "ON participants(recovery_token_hash) WHERE recovery_token_hash IS NOT NULL"
+            )
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_participants_openproject_identity
+                ON participants(openproject_instance, openproject_user_id)
+                WHERE openproject_user_id IS NOT NULL
+                """
+            )
             for task_id in TASK_IDS:
                 conn.execute(
                     """
@@ -205,67 +226,6 @@ class ServerDatabase:
                 ).fetchone()
             return row is not None
 
-    def list_available_projects(self) -> list[AvailableProject]:
-        """List projects with an unclaimed participant slot."""
-        self._ensure_initialized()
-        with contextlib.closing(self._connect()) as conn:
-            rows = conn.execute(
-                """
-                SELECT p.project_id, p.project_identifier, p.project_name
-                FROM participants AS p
-                WHERE p.name_claimed = 0 AND p.session_token_hash IS NULL
-                  AND NOT EXISTS (
-                    SELECT 1 FROM participants AS claimed
-                    WHERE claimed.project_id = p.project_id AND claimed.name_claimed = 1
-                  )
-                GROUP BY p.project_id
-                ORDER BY p.project_name, p.project_id
-                """
-            ).fetchall()
-        return [AvailableProject.model_validate(dict(row)) for row in rows]
-
-    def claim_project(
-        self, project_id: int, display_name: str, session_token_hash: str
-    ) -> ParticipantRecord:
-        """Atomically bind a chosen name and first session to a prepared project."""
-        self._ensure_initialized()
-        cleaned = display_name.strip()
-        try:
-            with contextlib.closing(self._connect()) as conn, conn:
-                conn.execute("BEGIN IMMEDIATE")
-                row = conn.execute(
-                    """
-                    SELECT id FROM participants AS p
-                    WHERE p.project_id = ? AND p.name_claimed = 0
-                      AND p.session_token_hash IS NULL
-                      AND NOT EXISTS (
-                        SELECT 1 FROM participants AS claimed
-                        WHERE claimed.project_id = p.project_id AND claimed.name_claimed = 1
-                      )
-                    ORDER BY id LIMIT 1
-                    """,
-                    (project_id,),
-                ).fetchone()
-                if row is None:
-                    raise ProjectUnavailableError("Projekt ist nicht mehr verfügbar.")
-                conn.execute(
-                    """
-                    UPDATE participants
-                    SET display_name = ?, display_name_normalized = ?,
-                        session_token_hash = ?, name_claimed = 1
-                    WHERE id = ?
-                    """,
-                    (cleaned, cleaned.casefold(), session_token_hash, int(row["id"])),
-                )
-                participant_id = int(row["id"])
-        except sqlite3.IntegrityError as exc:
-            raise DuplicateDisplayNameError(
-                f"Teilnehmername {cleaned!r} existiert bereits."
-            ) from exc
-        claimed = self.get_participant_by_id(participant_id)
-        assert claimed is not None
-        return claimed
-
     def create_participant(
         self,
         display_name: str,
@@ -293,8 +253,9 @@ class ServerDatabase:
                         project_id,
                         project_identifier,
                         project_name,
+                        name_claimed,
                         created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         cleaned,
@@ -303,6 +264,7 @@ class ServerDatabase:
                         project_id,
                         resolved_identifier,
                         resolved_name,
+                        int(session_token_hash is not None),
                         now,
                     ),
                 )
@@ -327,6 +289,17 @@ class ServerDatabase:
         return ParticipantRecord(
             id=int(row["id"]),
             display_name=str(row["display_name"]),
+            openproject_user_id=(
+                int(row["openproject_user_id"]) if row["openproject_user_id"] is not None else None
+            ),
+            openproject_login=(
+                str(row["openproject_login"]) if row["openproject_login"] is not None else None
+            ),
+            openproject_instance=(
+                str(row["openproject_instance"])
+                if row["openproject_instance"] is not None
+                else None
+            ),
             project_id=int(row["project_id"]),
             project_identifier=str(row["project_identifier"]),
             project_name=str(row["project_name"]),
@@ -341,7 +314,8 @@ class ServerDatabase:
             row = conn.execute(
                 """
                 SELECT id, display_name, session_token_hash, project_id,
-                       project_identifier, project_name, created_at
+                       project_identifier, project_name, created_at,
+                       openproject_user_id, openproject_login, openproject_instance
                 FROM participants
                 WHERE session_token_hash = ?
                 LIMIT 1
@@ -357,7 +331,8 @@ class ServerDatabase:
             row = conn.execute(
                 """
                 SELECT id, display_name, session_token_hash, project_id,
-                       project_identifier, project_name, created_at
+                       project_identifier, project_name, created_at,
+                       openproject_user_id, openproject_login, openproject_instance
                 FROM participants
                 WHERE id = ?
                 LIMIT 1
@@ -374,7 +349,8 @@ class ServerDatabase:
             row = conn.execute(
                 """
                 SELECT id, display_name, session_token_hash, project_id,
-                       project_identifier, project_name, created_at
+                       project_identifier, project_name, created_at,
+                       openproject_user_id, openproject_login, openproject_instance
                 FROM participants
                 WHERE display_name_normalized = ?
                 LIMIT 1
@@ -390,12 +366,37 @@ class ServerDatabase:
             rows = conn.execute(
                 """
                 SELECT id, display_name, session_token_hash, project_id,
-                       project_identifier, project_name, created_at
+                       project_identifier, project_name, created_at,
+                       openproject_user_id, openproject_login, openproject_instance
                 FROM participants
                 ORDER BY id ASC
                 """
             ).fetchall()
         return [self._row_to_participant(row) for row in rows]
+
+    def update_openproject_identity(
+        self, participant_id: int, user_id: int | None, login: str | None, instance: str
+    ) -> ParticipantRecord:
+        """Replace or clear a participant's verified OpenProject identity."""
+        self._ensure_initialized()
+        try:
+            with contextlib.closing(self._connect()) as conn, conn:
+                cursor = conn.execute(
+                    """
+                    UPDATE participants
+                    SET openproject_user_id = ?, openproject_login = ?,
+                        openproject_instance = ?
+                    WHERE id = ?
+                    """,
+                    (user_id, login, instance if user_id is not None else None, participant_id),
+                )
+                if cursor.rowcount == 0:
+                    raise ValueError("Teilnehmer nicht gefunden.")
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("Dieses OpenProject-Konto ist bereits verknüpft.") from exc
+        updated = self.get_participant_by_id(participant_id)
+        assert updated is not None
+        return updated
 
     def update_participant(
         self,
@@ -476,14 +477,45 @@ class ServerDatabase:
         return self.get_participant_by_id(participant_id)
 
     def reset_participant_session(self, participant_id: int) -> bool:
-        """Clear active session token hash so the participant can log in on a new device."""
+        """Revoke a participant session without allowing a name-based reentry."""
         self._ensure_initialized()
         with contextlib.closing(self._connect()) as conn, conn:
             cursor = conn.execute(
-                "UPDATE participants SET session_token_hash = NULL WHERE id = ?",
+                "UPDATE participants SET session_token_hash = NULL, "
+                "recovery_token_hash = NULL WHERE id = ?",
                 (participant_id,),
             )
             return cursor.rowcount > 0
+
+    def issue_recovery_token(self, participant_id: int, token_hash: str) -> bool:
+        """Revoke the old session and bind a single-use recovery code."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                "UPDATE participants SET session_token_hash = NULL, "
+                "recovery_token_hash = ? WHERE id = ?",
+                (token_hash, participant_id),
+            )
+            return cursor.rowcount > 0
+
+    def redeem_recovery_token(
+        self, recovery_hash: str, new_session_hash: str
+    ) -> ParticipantRecord | None:
+        """Exchange a recovery code atomically; concurrent replays cannot succeed."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                """UPDATE participants SET recovery_token_hash = NULL, session_token_hash = ?
+                   WHERE recovery_token_hash = ?""",
+                (new_session_hash, recovery_hash),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = conn.execute(
+                "SELECT id FROM participants WHERE session_token_hash = ?", (new_session_hash,)
+            ).fetchone()
+        assert row is not None
+        return self.get_participant_by_id(int(row["id"]))
 
     def upsert_participant(
         self,
@@ -493,43 +525,30 @@ class ServerDatabase:
         project_name: str | None = None,
     ) -> tuple[ParticipantRecord, Literal["created", "updated"]]:
         """Sync project metadata without replacing a participant's chosen name."""
-        existing = self.get_participant_by_display_name(display_name)
-        if existing is None:
-            self._ensure_initialized()
-            with contextlib.closing(self._connect()) as conn:
-                row = conn.execute(
-                    """
-                    SELECT id, name_claimed FROM participants
-                    WHERE project_id = ? ORDER BY name_claimed DESC, id LIMIT 1
-                    """,
-                    (project_id,),
-                ).fetchone()
-            if row is not None:
-                previous = self.get_participant_by_id(int(row["id"]))
-                assert previous is not None
-                preserved_name = (
-                    previous.display_name if bool(row["name_claimed"]) else display_name
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn:
+            row = conn.execute(
+                """SELECT id, name_claimed FROM participants
+                   WHERE project_id = ? ORDER BY name_claimed DESC, id LIMIT 1""",
+                (project_id,),
+            ).fetchone()
+        if row is None:
+            if self.display_name_exists(display_name):
+                raise DuplicateDisplayNameError(
+                    f"Der CSV-Name {display_name!r} gehört bereits zu einem anderen Profil."
                 )
-                updated = self.update_participant(
-                    int(row["id"]),
-                    display_name=preserved_name,
-                    project_id=project_id,
-                    project_identifier=_default_project_identifier(project_id, project_identifier),
-                    project_name=_default_project_name(project_id, project_name),
-                )
-                assert updated is not None
-                return updated, "updated"
-            created = self.create_participant(
+            return self.create_participant(
                 display_name=display_name,
                 project_id=project_id,
                 project_identifier=project_identifier,
                 project_name=project_name,
-            )
-            return created, "created"
-
+            ), "created"
+        previous = self.get_participant_by_id(int(row["id"]))
+        assert previous is not None
+        preserved_name = previous.display_name if bool(row["name_claimed"]) else display_name
         updated = self.update_participant(
-            existing.id,
-            display_name=display_name,
+            previous.id,
+            display_name=preserved_name,
             project_id=project_id,
             project_identifier=_default_project_identifier(project_id, project_identifier),
             project_name=_default_project_name(project_id, project_name),
@@ -631,6 +650,7 @@ class ServerDatabase:
                 ParticipantMatrixEntry(
                     participant_id=p.id,
                     display_name=p.display_name,
+                    openproject_login=p.openproject_login,
                     project_id=p.project_id,
                     project_identifier=p.project_identifier,
                     project_name=p.project_name,

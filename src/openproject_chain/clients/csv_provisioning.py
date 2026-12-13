@@ -27,7 +27,7 @@ from openproject_chain.domain.work_package_refs import (
     clean_subject,
     extract_ref,
 )
-from openproject_chain.server.database import ServerDatabase
+from openproject_chain.server.database import DuplicateDisplayNameError, ServerDatabase
 
 USERS_REQUIRED_COLUMNS: tuple[str, ...] = (
     "login",
@@ -727,20 +727,24 @@ def provision_from_csv(
             if sync_server_db and server_db is not None:
                 u_spec = users_by_login_spec.get(member.member_login.casefold())
                 if u_spec is not None:
-                    _, sync_status = server_db.upsert_participant(
-                        display_name=u_spec.display_name,
-                        project_id=proj_id,
-                        project_identifier=proj.project_identifier,
-                        project_name=proj.project_name,
-                    )
-                    report.synced_participants += 1
-                    _add_action(
-                        report,
-                        "server_db",
-                        u_spec.display_name,
-                        sync_status,
-                        f"Projekt #{proj_id} ({proj.project_identifier})",
-                    )
+                    try:
+                        _, sync_status = server_db.upsert_participant(
+                            display_name=u_spec.display_name,
+                            project_id=proj_id,
+                            project_identifier=proj.project_identifier,
+                            project_name=proj.project_name,
+                        )
+                    except DuplicateDisplayNameError as exc:
+                        _add_action(report, "server_db", u_spec.display_name, "failed", str(exc))
+                    else:
+                        report.synced_participants += 1
+                        _add_action(
+                            report,
+                            "server_db",
+                            u_spec.display_name,
+                            sync_status,
+                            f"Projekt #{proj_id} ({proj.project_identifier})",
+                        )
 
         if not proj.work_packages:
             continue

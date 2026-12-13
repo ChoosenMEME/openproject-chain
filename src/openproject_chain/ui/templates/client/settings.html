@@ -7,7 +7,10 @@
 <div class="ds-page-head">
   <div>
     <h1>Lokale Einstellungen &amp; API-Key</h1>
-    <p>Ihr persönlicher OpenProject-API-Key wird ausschließlich lokal in <code class="opc-code">client_session.json</code> gespeichert und niemals an den Workshop-Server übertragen.</p>
+    <p>Ihr persönlicher OpenProject-API-Key bleibt auf diesem Client. An den Workshop-Server werden nur die nach der Prüfung ermittelte Benutzer-ID und der Benutzername übertragen.</p>
+    <a class="ds-btn" href="{{ bootstrap.openproject.base_url }}" target="_blank" rel="noopener noreferrer">
+      {{ icon("external_link") }}<span>OpenProject öffnen</span>
+    </a>
   </div>
 </div>
 
@@ -73,7 +76,7 @@
   <form method="post" action="/settings/check-connection" class="ds-row">
     <button type="submit" class="ds-btn">
       {{ icon("refresh") }}
-      <span>Projektzugriff #{{ bootstrap.openproject.project_id }} jetzt prüfen</span>
+      <span>{% if bootstrap.openproject.project_id %}Projektzugriff #{{ bootstrap.openproject.project_id }}{% else %}OpenProject-Konto{% endif %} jetzt prüfen</span>
     </button>
   </form>
 </section>
@@ -82,7 +85,7 @@
   <div class="ds-card-head">
     <h2>Lokale Sitzung</h2>
   </div>
-  <p class="muted">Entfernt <code class="opc-code">client_session.json</code> und den Offline-Cache auf diesem Gerät. Bei einem Gerätewechsel muss der Dozent zusätzlich die Server-Session zurücksetzen.</p>
+  <p class="muted">Entfernt die lokale Sitzung auf diesem Gerät. Für den erneuten Zugriff auf dieses Profil benötigen Sie anschließend einen einmaligen Wiederherstellungscode vom Instructor.</p>
   <form method="post" action="/logout">
     <button type="submit" class="ds-btn ds-btn-danger">
       {{ icon("logout") }}

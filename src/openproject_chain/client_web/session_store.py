@@ -4,20 +4,22 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel
 
 from openproject_chain.clients.openproject_mcp import AuthScheme
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
 from openproject_chain.config import ClientSettings
 from openproject_chain.schemas.api import (
-    AvailableProject,
     ClientBootstrapResponse,
     ClientLoginRequest,
+    ClientRecoveryRequest,
     ClientRunReportRequest,
     ClientSessionResponse,
     TaskId,
@@ -28,8 +30,8 @@ from openproject_chain.schemas.polls import ClientPollOut
 class LocalClientSession(ClientSessionResponse):
     """Locally persisted session including the participant's personal OpenProject API key.
 
-    Note: ``openproject_api_key`` is stored strictly locally in ``client_session.json``
-    and is NEVER transmitted to the workshop server or LangGraph state.
+    The personal key is encrypted before it is written to the local session file.
+    It is never transmitted to the workshop server or LangGraph state.
     """
 
     openproject_api_key: str = ""
@@ -43,6 +45,8 @@ class OpenProjectAccessStatus(BaseModel):
     message: str
     hint: str = ""
     project_name: str | None = None
+    openproject_user_id: int | None = None
+    openproject_login: str | None = None
 
 
 class CachedClientState(BaseModel):
@@ -88,6 +92,8 @@ def verify_openproject_access(
             ),
         )
 
+    identity_user_id: int | None = None
+    identity_login: str | None = None
     try:
         with OpenProjectRESTClient(
             base_url=base_url,
@@ -97,6 +103,33 @@ def verify_openproject_access(
             timeout_seconds=10.0,
             transport=transport,
         ) as rest_client:
+            user = rest_client.get_current_user()
+            user_id = user.get("id")
+            login = user.get("login")
+            if (
+                user.get("_type") != "User"
+                or user.get("status") != "active"
+                or not isinstance(user_id, int)
+                or isinstance(user_id, bool)
+                or user_id < 1
+                or not isinstance(login, str)
+                or not login.strip()
+            ):
+                return OpenProjectAccessStatus(
+                    ok=False,
+                    status_code=403,
+                    message="Das OpenProject-Konto ist nicht als aktiver Benutzer verfügbar.",
+                )
+            identity_user_id = user_id
+            identity_login = login.strip()
+            if str(project_id) == "0":
+                return OpenProjectAccessStatus(
+                    ok=True,
+                    status_code=200,
+                    message="OpenProject-Benutzer geprüft; ein Kursprojekt wird noch zugewiesen.",
+                    openproject_user_id=identity_user_id,
+                    openproject_login=identity_login,
+                )
             project = rest_client.get_project(project_id)
         project_name = str(project.get("name") or f"Projekt #{project_id}")
         return OpenProjectAccessStatus(
@@ -104,6 +137,8 @@ def verify_openproject_access(
             status_code=200,
             message=f"Zugriff auf Projekt #{project_id} ({project_name}) erfolgreich geprüft.",
             project_name=project_name,
+            openproject_user_id=identity_user_id,
+            openproject_login=identity_login,
         )
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code
@@ -118,6 +153,13 @@ def verify_openproject_access(
                 ),
             )
         if code in {403, 404}:
+            if identity_user_id is None:
+                return OpenProjectAccessStatus(
+                    ok=False,
+                    status_code=code,
+                    message=f"OpenProject-Benutzer konnte nicht geprüft werden (HTTP {code}).",
+                    hint="Bitte persönlichen API-Key und OpenProject-Adresse prüfen.",
+                )
             return OpenProjectAccessStatus(
                 ok=False,
                 status_code=code,
@@ -126,6 +168,8 @@ def verify_openproject_access(
                     "Bitte prüfen Sie, ob Ihr OpenProject-Benutzer Mitglied dieses Projekts ist, "
                     "oder wenden Sie sich an den Dozenten."
                 ),
+                openproject_user_id=identity_user_id,
+                openproject_login=identity_login,
             )
         return OpenProjectAccessStatus(
             ok=False,
@@ -158,20 +202,64 @@ class ClientSessionStore:
         """Path to offline client_state_cache.json."""
         return self.settings.state_cache_path
 
+    @property
+    def key_path(self) -> Path:
+        """Local encryption key for personal API keys, kept in the client data volume."""
+        return self.settings.data_dir / "client_secret.key"
+
+    def _cipher(self) -> Fernet:
+        self.key_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            key = self.key_path.read_bytes()
+        except FileNotFoundError:
+            key = Fernet.generate_key()
+            try:
+                fd = os.open(self.key_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                key = self.key_path.read_bytes()
+            else:
+                with os.fdopen(fd, "wb") as handle:
+                    handle.write(key)
+                if os.name != "nt":
+                    self.key_path.chmod(0o600)
+        return Fernet(key)
+
     def load_session(self) -> LocalClientSession | None:
         """Load local client session if present and valid."""
         if not self.session_path.is_file():
             return None
         try:
-            raw = self.session_path.read_text(encoding="utf-8")
-            return LocalClientSession.model_validate_json(raw)
-        except Exception:
+            raw = json.loads(self.session_path.read_text(encoding="utf-8"))
+            ciphertext = raw.pop("openproject_api_key_ciphertext", None)
+            if ciphertext is not None:
+                raw["openproject_api_key"] = (
+                    self._cipher().decrypt(ciphertext.encode("ascii")).decode("utf-8")
+                )
+            session = LocalClientSession.model_validate(raw)
+            if "openproject_api_key" in raw and ciphertext is None and session.openproject_api_key:
+                self.save_session(session)
+            return session
+        except (ValueError, KeyError, TypeError, InvalidToken, OSError):
             return None
 
     def save_session(self, session: LocalClientSession) -> None:
-        """Persist local client session to disk."""
+        """Atomically persist the session without a plaintext personal API key."""
         self.session_path.parent.mkdir(parents=True, exist_ok=True)
-        self.session_path.write_text(session.model_dump_json(indent=2), encoding="utf-8")
+        payload = session.model_dump(mode="json", exclude={"openproject_api_key"})
+        if session.openproject_api_key:
+            payload["openproject_api_key_ciphertext"] = (
+                self._cipher().encrypt(session.openproject_api_key.encode("utf-8")).decode("ascii")
+            )
+        fd, temp_path = tempfile.mkstemp(dir=self.session_path.parent, prefix=".session-")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2)
+            if os.name != "nt":
+                os.chmod(temp_path, 0o600)
+            os.replace(temp_path, self.session_path)
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
 
     def update_openproject_api_key(self, api_key: str) -> LocalClientSession | None:
         """Update only the local personal OpenProject API key inside client_session.json."""
@@ -256,19 +344,9 @@ class WorkshopServerClient:
             transport=self._transport,
         )
 
-    async def available_projects(self) -> list[AvailableProject]:
-        """Fetch prepared projects for the first-login selector."""
-        async with self._client() as client:
-            resp = await client.get("/api/v1/client/available-projects")
-        if resp.status_code >= 400:
-            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
-        return [AvailableProject.model_validate(item) for item in resp.json()]
-
-    async def login(
-        self, display_name: str, project_id: int | None = None
-    ) -> ClientSessionResponse:
-        """Log in by name or claim a prepared project; never send API keys."""
-        req = ClientLoginRequest(display_name=display_name, project_id=project_id)
+    async def login(self, display_name: str) -> ClientSessionResponse:
+        """Create a new participant profile with a persistent device token."""
+        req = ClientLoginRequest(display_name=display_name)
         async with self._client() as client:
             resp = await client.post(
                 "/api/v1/client/login", json=req.model_dump(mode="json", exclude_none=True)
@@ -276,6 +354,28 @@ class WorkshopServerClient:
         if resp.status_code >= 400:
             raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
         return ClientSessionResponse.model_validate(resp.json())
+
+    async def recover(self, recovery_code: str) -> ClientSessionResponse:
+        """Redeem an instructor-issued code and obtain a new device session."""
+        req = ClientRecoveryRequest(recovery_code=recovery_code.strip())
+        async with self._client() as client:
+            resp = await client.post("/api/v1/client/recover", json=req.model_dump(mode="json"))
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
+        return ClientSessionResponse.model_validate(resp.json())
+
+    async def update_openproject_identity(
+        self, session_token: str, user_id: int | None, login: str | None
+    ) -> None:
+        """Sync only verified identity metadata; never transmit the personal key."""
+        async with self._client() as client:
+            resp = await client.put(
+                "/api/v1/client/openproject-identity",
+                json={"user_id": user_id, "login": login},
+                headers={"Authorization": f"Bearer {session_token}"},
+            )
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
 
     async def fetch_bootstrap(self, session_token: str) -> ClientBootstrapResponse:
         """Fetch live bootstrap config and unlocked tasks using Bearer auth."""
@@ -339,10 +439,17 @@ async def resolve_client_state(
     try:
         bootstrap = await server_client.fetch_bootstrap(session.session_token)
         store.save_state_cache(bootstrap)
+        refreshed = LocalClientSession.model_validate(
+            {**session.model_dump(), **bootstrap.model_dump()}
+        )
+        if refreshed != session:
+            store.save_session(refreshed)
+            session = refreshed
         return session, bootstrap, False
     except WorkshopServerError as exc:
         if exc.status_code == 401:
-            return session, None, False
+            store.clear_session()
+            return None, None, False
     except httpx.HTTPError:
         pass
 

@@ -7,7 +7,11 @@
 <div class="ds-page-head">
   <div>
     <h1>Willkommen, {{ bootstrap.display_name }}</h1>
+    {% if bootstrap.openproject.project_id %}
     <p>Zugewiesenes OpenProject-Projekt: <code class="opc-code">#{{ bootstrap.openproject.project_id }}</code> ({{ bootstrap.openproject.project_identifier }})</p>
+    {% else %}
+    <p>Ein Kursprojekt wird noch vom Dozenten zugewiesen.</p>
+    {% endif %}
   </div>
 </div>
 

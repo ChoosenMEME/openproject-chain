@@ -70,7 +70,6 @@ class Env:
 
     def participant(self, name: str) -> dict[str, str]:
         """Create + log in a participant and return Bearer headers."""
-        self.db.create_participant(display_name=name, project_id=len(name), project_name=name)
         res = self.anon.post("/api/v1/client/login", json={"display_name": name})
         assert res.status_code == 200
         return {"Authorization": f"Bearer {res.json()['session_token']}"}
