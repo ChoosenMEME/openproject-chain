@@ -28,6 +28,9 @@ htmlcov/
 !.env.server.example
 !.env.client.example
 
+# User data
+csv/ 
+
 # Local runtime data & SQLite databases
 data/
 *.sqlite
