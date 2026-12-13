@@ -384,9 +384,7 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     assert no_key_run.status_code == 400
     assert "Kein persönlicher OpenProject-API-Key hinterlegt" in no_key_run.text
 
-    saved_key = tc.post(
-        "/settings/api-key", data={"openproject_api_key": "ada-personal-secret"}
-    )
+    saved_key = tc.post("/settings/api-key", data={"openproject_api_key": "ada-personal-secret"})
     assert saved_key.status_code == 200
     assert "ada-personal-secret" in client_settings.session_file_path.read_text(encoding="utf-8")
 
