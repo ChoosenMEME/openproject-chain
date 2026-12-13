@@ -292,6 +292,7 @@ class OpenProjectRESTClient:
         password: str,
         admin: bool = False,
         status: str = "active",
+        language: str = "de",
     ) -> dict[str, Any]:
         """Create a new OpenProject user (admin only, refuses tenant-scoped client)."""
         if self.assigned_project_id is not None:
@@ -304,6 +305,7 @@ class OpenProjectRESTClient:
             "password": password,
             "admin": admin,
             "status": status,
+            "language": language,
         }
         return self._request_write("POST", "/api/v3/users", json_body=payload)
 

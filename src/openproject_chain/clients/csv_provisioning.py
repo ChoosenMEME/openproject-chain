@@ -66,6 +66,7 @@ class CsvUserSpec(BaseModel):
     display_name: str
     admin: bool = False
     status: Literal["active", "locked", "invited"] = "active"
+    language: str = "de"
 
 
 class CsvWorkPackageSpec(BaseModel):
@@ -214,6 +215,7 @@ def parse_users_csv(path: Path) -> tuple[list[CsvUserSpec], list[str]]:
                 display_name=display_name,
                 admin=_parse_bool(row.get("admin", "")),
                 status=raw_status,  # type: ignore[arg-type]
+                language=row.get("language", "").strip() or "de",
             )
         )
 
@@ -608,12 +610,32 @@ def provision_from_csv(
                 password=u.password,
                 admin=u.admin,
                 status=u.status,
+                language=u.language,
             )
             uid = int(created_u["id"])
             user_id_by_login[u.login.casefold()] = uid
             _add_action(report, "user", u.login, "created", f"ID {uid}")
+        except httpx.HTTPStatusError as exc:
+            detail = f"HTTP {exc.response.status_code}"
+            try:
+                error = exc.response.json()
+                if isinstance(error, dict):
+                    message = error.get("message")
+                    if isinstance(message, str):
+                        detail += f": {message.replace(u.password, '[redacted]')}"
+                    embedded = error.get("_embedded")
+                    if isinstance(embedded, dict):
+                        details = embedded.get("details")
+                        if isinstance(details, dict) and isinstance(details.get("attribute"), str):
+                            detail += f" (Feld: {details['attribute']})"
+            except ValueError:
+                pass
+            _add_action(report, "user", u.login, "failed", detail)
         except Exception as exc:
             _add_action(report, "user", u.login, "failed", str(exc))
+
+    if not projects:
+        return report
 
     roles_by_name = {
         str(r.get("name") or "").strip().casefold(): int(r["id"])

@@ -112,6 +112,7 @@ Das idempotente Provisionierungs-Skript `scripts/provision_from_csv.py` (auch al
 | `display_name` | Ja | Anzeigename für die Anmeldung im Client-Webinterface |
 | `admin` | Nein | `true` / `false` (Standard: `false`) |
 | `status` | Nein | `active`, `locked` oder `invited` (Standard: `active`) |
+| `language` | Nein | OpenProject-Sprache, standardmäßig `de`; muss in der Instanz aktiviert sein |
 
 ### Spaltenschema `projects.csv` (Beispiel: `scripts/examples/projects.example.csv`)
 
@@ -205,6 +206,8 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
   Prüfen Sie, ob `OPENPROJECT_API_KEY` in `.env.server` einem Benutzer mit **Admin-Rechten** gehört (für User- und Projektanlage erforderlich).
 - **Fehlermeldung „Rolle '...' unbekannt“ in CSV-Provisionierung:**
   Die zentral festgelegte Rolle `Project admin` muss in OpenProject unter *Administration → Rollen und Rechte* vorhanden sein.
+- **Benutzeranlage liefert HTTP 422:**
+  Die Provisionierung zeigt das von OpenProject abgelehnte Feld und die Fehlermeldung an. Prüfen Sie insbesondere die aktivierte Sprache (`language`, Standard `de`) und die Passwortregeln Ihrer Instanz.
 - **OpenProject 18 MCP-Endpunkt antwortet nicht:**
   Prüfen Sie `OPENPROJECT_BASE_URL` (ohne nachgestellten Slash oder Pfad) und ob das MCP-Feature in OpenProject 18 unter `/mcp` aktiv ist.
 - **Live-Freischaltung kommt im Client verzögert oder bricht ab:**

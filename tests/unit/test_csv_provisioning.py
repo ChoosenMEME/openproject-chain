@@ -45,6 +45,7 @@ class _FakeOpenProjectServer:
 
         if method == "POST" and path == "/api/v3/users":
             body = json.loads(request.content)
+            assert body["language"] == "de"
             uid = self._alloc_id()
             user = {"id": uid, "login": body["login"], "email": body["email"]}
             self.users.append(user)
@@ -362,3 +363,37 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         ada_after = server_db.get_participant_by_display_name("Ada Lovelace")
         assert ada_after is not None
         assert ada_after.has_active_session is True
+
+
+def test_user_creation_reports_openproject_validation_reason() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/api/v3/users":
+            return httpx.Response(200, json={"total": 0, "_embedded": {"elements": []}})
+        if request.method == "POST" and request.url.path == "/api/v3/users":
+            body = json.loads(request.content)
+            assert body["language"] == "de"
+            return httpx.Response(
+                422,
+                json={
+                    "message": "Password does not meet requirements",
+                    "_embedded": {"details": {"attribute": "password"}},
+                },
+            )
+        raise AssertionError(f"Unexpected request: {request.method} {request.url.path}")
+
+    with OpenProjectRESTClient(
+        base_url="https://op.example.org",
+        api_key="admin-key",
+        transport=httpx.MockTransport(handle),
+    ) as client:
+        report = provision_from_csv(
+            users_csv=REPO_ROOT / "scripts" / "examples" / "users.example.csv",
+            projects_csv=None,
+            rest_client=client,
+        )
+    assert not report.ok
+    assert report.failed_count == 2
+    assert all(
+        "HTTP 422: Password does not meet requirements (Feld: password)" in action.detail
+        for action in report.actions
+    )
