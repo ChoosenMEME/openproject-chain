@@ -344,6 +344,7 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     home = tc.get("/")
     assert home.status_code == 200
     assert "Workshop-Anmeldung" in home.text
+    assert "OpenProject" not in home.text
     assert 'name="display_name"' in home.text
     assert 'name="project_id"' in home.text
     assert "Workshop Ada" in home.text

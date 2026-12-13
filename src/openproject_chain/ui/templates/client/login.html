@@ -3,13 +3,14 @@
 
 {% block favicon_href %}/static/favicon/client.png{% endblock %}
 
-{% block title %}Teilnehmer-Anmeldung · OpenProject-Chain{% endblock %}
+{% block title %}Workshop-Anmeldung{% endblock %}
+{% block brand_name %}Workshop{% endblock %}
 
 {% block content %}
 <section class="ds-card opc-auth-card ds-stack">
   <div>
     <h1>Workshop-Anmeldung</h1>
-    <p class="muted">Wählen Sie bei der ersten Anmeldung Ihr vorbereitetes Projekt und legen Sie Ihren Anzeigenamen selbst fest. Ihren persönlichen OpenProject-API-Key können Sie anschließend in den lokalen Einstellungen hinterlegen.</p>
+    <p class="muted">Wählen Sie bei der ersten Anmeldung Ihr Projekt und legen Sie Ihren Anzeigenamen fest.</p>
   </div>
 
   {% if error %}
@@ -36,7 +37,7 @@
     </div>
 
     <div class="ds-field">
-      <label for="project_id">OpenProject-Projekt</label>
+      <label for="project_id">Projekt</label>
       <select id="project_id" name="project_id" class="ds-input" aria-describedby="project-hint">
         <option value="">Bereits registriert? Ohne Projektauswahl anmelden</option>
         {% for project in available_projects %}
