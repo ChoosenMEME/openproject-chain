@@ -1,0 +1,22 @@
+services:
+  client:
+    image: ghcr.io/choosenmeme/openproject-chain-client:latest
+    pull_policy: always
+    env_file:
+      - .env.client
+    environment:
+      - DATA_DIR=/app/data
+    ports:
+      - "${CLIENT_UI_PORT:-8080}:8080"
+    volumes:
+      - client_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  client_data:

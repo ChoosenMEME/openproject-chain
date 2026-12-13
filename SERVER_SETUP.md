@@ -39,16 +39,18 @@ SESSION_SECRET_KEY=replace_with_random_secret_key
 # SCENARIO_CURRENT_DATE=2026-11-02
 ```
 
-### Weg A: Mit Docker (`docker/docker-compose.server.yml`)
+### Weg A: Mit Docker (`docker/docker-compose.server.image.yml`)
 
 ```bash
 cp .env.server.example .env.server
 # .env.server ausfüllen
 
-docker compose -f docker/docker-compose.server.yml up -d --build
+docker compose -f docker/docker-compose.server.image.yml up -d
 ```
 
 Der Server lauscht auf Port `8000` (`/health`, `/instructor`) und persistiert `server.sqlite` im Volume `server_data` unter `/app/data`.
+
+Die Image-Compose-Datei zieht bei jedem Start `ghcr.io/choosenmeme/openproject-chain-server:latest`. Für einen lokalen Build aus dem Repository verwenden Sie stattdessen `docker compose -f docker/docker-compose.server.yml up -d --build`.
 
 ### Weg B: Ohne Docker (Python `venv`)
 

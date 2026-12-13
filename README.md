@@ -79,7 +79,7 @@ cd OpenProject-Chain
 Copy-Item .env.client.example .env.client
 # .env.client mit LLM_BASE_URL, LLM_API_KEY und LLM_MODEL ausfüllen
 
-docker compose -f docker/docker-compose.client.yml up -d --build
+docker compose -f compose.yml up -d
 ```
 
 #### macOS / Linux
@@ -91,10 +91,12 @@ cd OpenProject-Chain
 cp .env.client.example .env.client
 # .env.client mit LLM_BASE_URL, LLM_API_KEY und LLM_MODEL ausfüllen
 
-docker compose -f docker/docker-compose.client.yml up -d --build
+docker compose -f compose.yml up -d
 ```
 
 Öffnen Sie im Browser **http://localhost:8080**. Persistente Daten liegen im Docker-Volume `client_data` unter `/app/data`.
+
+Die Image-Compose-Datei zieht bei jedem Start `ghcr.io/choosenmeme/openproject-chain-client:latest`. Für einen lokalen Build aus dem Repository verwenden Sie stattdessen `docker compose -f docker/docker-compose.client.yml up -d --build`.
 
 ---
 
