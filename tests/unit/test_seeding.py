@@ -130,6 +130,7 @@ def test_seed_stage_1_stage_2_idempotent_and_reset(
         assert res1.created_comments == 4
         assert res1.deadline_date == date(2027, 2, 8)
         assert len(res1.work_package_ids) == 16
+        assert state["wps"][res1.work_package_ids["WP-10"]]["scheduleManually"] is True
 
         res2_first = seed_stage_2(client, 42)
         assert res2_first.action == "stage_2"

@@ -347,6 +347,7 @@ def seed_stage_1(
         }
         if spec.work_package_type == "Milestone":
             payload["date"] = due_date.isoformat()
+            payload["scheduleManually"] = True
         else:
             payload["startDate"] = start_date.isoformat()
             payload["dueDate"] = due_date.isoformat()

@@ -378,7 +378,7 @@ def _wp_subject(wp: CsvWorkPackageSpec) -> str:
     return wp.wp_title
 
 
-def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str, str]:
+def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str, str | bool]:
     """Set dates for the fixed application timeline and canonical milestones."""
     if wp.wp_ref == "WP-11" and wp.wp_type == "Milestone":
         return {"date": application_date.isoformat()}
@@ -388,11 +388,17 @@ def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str
             "dueDate": add_workdays(application_date, 5).isoformat(),
         }
     if wp.wp_ref == "WP-10" and wp.wp_type == "Milestone":
-        return {"date": (application_date + timedelta(days=63)).isoformat()}
+        return {
+            "date": (application_date + timedelta(days=63)).isoformat(),
+            "scheduleManually": True,
+        }
     milestone_offsets = {"WP-14": 11, "WP-15": 24, "WP-16": 32}
     if wp.wp_type == "Milestone" and wp.wp_ref in milestone_offsets:
         scenario_date = add_workdays(application_date, 6)
-        return {"date": add_workdays(scenario_date, milestone_offsets[wp.wp_ref]).isoformat()}
+        return {
+            "date": add_workdays(scenario_date, milestone_offsets[wp.wp_ref]).isoformat(),
+            "scheduleManually": True,
+        }
     return {}
 
 
@@ -637,22 +643,11 @@ def provision_from_csv(
     if not projects:
         return report
 
-    roles_by_name = {
-        str(r.get("name") or "").strip().casefold(): int(r["id"])
-        for r in rest_client.list_roles()
-        if r.get("id") is not None
-    }
-    statuses_by_name = {
-        str(s.get("name") or "").strip().casefold(): str(s["_links"]["self"]["href"])
-        for s in rest_client.list_statuses()
-        if isinstance(s.get("_links"), dict)
-    }
     existing_projects = {
         str(p.get("identifier") or "").strip(): p for p in rest_client.list_projects()
     }
-
+    project_ids: dict[str, int] = {}
     for proj in projects:
-        application_date = proj.application_submitted_date or default_application_date
         existing_p = existing_projects.get(proj.project_identifier)
         if existing_p is not None:
             proj_id = int(existing_p["id"])
@@ -675,6 +670,34 @@ def provision_from_csv(
             except Exception as exc:
                 _add_action(report, "project", proj.project_identifier, "failed", str(exc))
                 continue
+        project_ids[proj.project_identifier] = proj_id
+
+    if not project_ids:
+        return report
+
+    try:
+        roles_by_name = {
+            str(r.get("name") or "").strip().casefold(): int(r["id"])
+            for r in rest_client.list_roles()
+            if r.get("id") is not None
+        }
+        statuses_by_name = {
+            str(s.get("name") or "").strip().casefold(): str(s["_links"]["self"]["href"])
+            for s in rest_client.list_statuses()
+            if isinstance(s.get("_links"), dict)
+        }
+    except httpx.HTTPStatusError as exc:
+        report.validation_errors.append(
+            f"OpenProject-Lookups für Rollen oder Status fehlgeschlagen: "
+            f"HTTP {exc.response.status_code} ({exc.request.url.path})."
+        )
+        return report
+
+    for proj in projects:
+        if proj.project_identifier not in project_ids:
+            continue
+        proj_id = project_ids[proj.project_identifier]
+        application_date = proj.application_submitted_date or default_application_date
 
         existing_members = {
             principal_id

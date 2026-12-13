@@ -122,11 +122,19 @@ class OpenProjectRESTClient:
         """Fetch /api/v3/users/me for connectivity and auth verification."""
         return self._request_get("/api/v3/users/me")
 
-    def _collect_paginated(self, path: str, page_size: int = 100) -> list[dict[str, Any]]:
+    def _collect_paginated(
+        self,
+        path: str,
+        page_size: int = 100,
+        extra_params: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         elements: list[dict[str, Any]] = []
         offset = 1
         while True:
-            payload = self._request_get(path, params={"pageSize": page_size, "offset": offset})
+            payload = self._request_get(
+                path,
+                params={"pageSize": page_size, "offset": offset, **(extra_params or {})},
+            )
             embedded = payload.get("_embedded")
             batch = (
                 [item for item in embedded.get("elements", []) if isinstance(item, dict)]
@@ -182,10 +190,11 @@ class OpenProjectRESTClient:
         project_id: int | str,
         page_size: int = 100,
     ) -> list[dict[str, Any]]:
-        """List all work packages in a project with full pagination."""
+        """List open and closed work packages in a project with full pagination."""
         return self._collect_paginated(
             f"/api/v3/projects/{project_id}/work_packages",
             page_size=page_size,
+            extra_params={"filters": "[]"},
         )
 
     def get_work_package(self, work_package_id: int) -> dict[str, Any]:

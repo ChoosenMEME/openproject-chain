@@ -52,6 +52,8 @@ class _FakeOpenProjectServer:
             return httpx.Response(201, json=user)
 
         if method == "GET" and path == "/api/v3/roles":
+            if not self.projects:
+                return httpx.Response(403, json={"message": "No project membership"})
             return httpx.Response(
                 200,
                 json={
@@ -66,6 +68,8 @@ class _FakeOpenProjectServer:
             )
 
         if method == "GET" and path == "/api/v3/statuses":
+            if not self.projects:
+                return httpx.Response(403, json={"message": "No project membership"})
             return httpx.Response(
                 200,
                 json={
@@ -323,6 +327,10 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
             assert by_ref["WP-12"]["dueDate"] == "2026-12-14"
             assert by_ref["WP-10"]["date"] == "2027-02-08"
             assert all(by_ref[ref]["date"] for ref in ("WP-14", "WP-15", "WP-16"))
+            assert all(
+                by_ref[ref]["scheduleManually"] is True
+                for ref in ("WP-10", "WP-14", "WP-15", "WP-16")
+            )
 
         # Activate a session for Ada to verify 2nd sync preserves active session
         ada = server_db.get_participant_by_display_name("Ada Lovelace")

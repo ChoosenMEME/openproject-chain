@@ -75,6 +75,7 @@ def test_rest_get_retries_and_no_write_retries() -> None:
 def test_rest_pagination_and_tenant_scope() -> None:
     def _handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/v3/projects/42/work_packages":
+            assert request.url.params["filters"] == "[]"
             offset = int(request.url.params["offset"])
             if offset == 1:
                 return httpx.Response(
