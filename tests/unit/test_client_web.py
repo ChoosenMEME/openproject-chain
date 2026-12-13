@@ -293,7 +293,12 @@ class _FakeWorkflowRunner:
         )
 
 
-def _ok_checker(_base_url: str, _api_key: str, project_id: int | str) -> OpenProjectAccessStatus:
+def _ok_checker(
+    _base_url: str,
+    _api_key: str,
+    project_id: int | str,
+    **_kwargs: Any,
+) -> OpenProjectAccessStatus:
     return OpenProjectAccessStatus(
         ok=True,
         status_code=200,
@@ -498,14 +503,57 @@ def test_personal_api_key_never_sent_to_server_and_settings_handles_401_403(
             return httpx.Response(
                 200, json={"_type": "User", "id": 12, "login": "grace", "status": "active"}
             )
+        if request.url.path == "/api/v3/projects":
+            return httpx.Response(
+                200,
+                json={
+                    "total": 1,
+                    "_embedded": {
+                        "elements": [
+                            {
+                                "id": 77,
+                                "name": "Grace Projekt",
+                                "identifier": "grace-projekt",
+                                "_links": {
+                                    "createWorkPackageImmediate": {
+                                        "href": "/api/v3/projects/77/work_packages",
+                                        "method": "post",
+                                    }
+                                },
+                            }
+                        ]
+                    },
+                },
+            )
+        if request.url.path == "/api/v3/capabilities":
+            return httpx.Response(404)
+        if request.url.path == "/api/v3/projects/77/work_packages":
+            return httpx.Response(
+                200,
+                json={
+                    "total": 1,
+                    "_embedded": {
+                        "elements": [
+                            {
+                                "id": 1,
+                                "_links": {
+                                    "update": {"href": "/api/v3/work_packages/1", "method": "patch"}
+                                },
+                            }
+                        ]
+                    },
+                },
+            )
         return httpx.Response(200, json={"id": 77, "name": "Grace Projekt"})
 
     op_transport = httpx.MockTransport(_op_handler)
 
     def _real_checker(
-        base_url: str, api_key: str, project_id: int | str
+        base_url: str, api_key: str, project_id: int | str, **kwargs: Any
     ) -> OpenProjectAccessStatus:
-        return verify_openproject_access(base_url, api_key, project_id, transport=op_transport)
+        return verify_openproject_access(
+            base_url, api_key, project_id, transport=op_transport, **kwargs
+        )
 
     client_settings = ClientSettings(
         _env_file=None,  # type: ignore[call-arg]
@@ -545,7 +593,7 @@ def test_personal_api_key_never_sent_to_server_and_settings_handles_401_403(
     # Update to valid key -> succeeds and never exposes raw key in HTML
     resp_ok = tc.post("/settings/api-key", data={"openproject_api_key": "good-key"})
     assert resp_ok.status_code == 200
-    assert "erfolgreich geprüft" in resp_ok.text
+    assert "Berechtigungen geprüft" in resp_ok.text
     assert "good-key" not in resp_ok.text
     assert all(b"good-key" not in body for body in captured_server_bodies)
     assert server_db.get_participant_by_id(participant.id).openproject_user_id == 12  # type: ignore[union-attr]

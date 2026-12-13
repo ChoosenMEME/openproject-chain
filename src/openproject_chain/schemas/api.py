@@ -73,6 +73,34 @@ class ClientRecoveryRequest(BaseModel):
     recovery_code: str = Field(min_length=20, max_length=200)
 
 
+class CourseProject(BaseModel):
+    """Project approved by the course server for client discovery and selection."""
+
+    project_id: int = Field(ge=1)
+    project_identifier: str
+    project_name: str
+    available: bool = True
+
+
+class WorkPackagePermissions(BaseModel):
+    """Observed permissions, never a server-side authorization credential."""
+
+    read: bool = False
+    create: bool = False
+    edit: bool = False
+    delete: bool | None = None
+
+
+class CourseProjectAccess(BaseModel):
+    """Read-only discovery result from the participant's OpenProject client."""
+
+    project_id: int = Field(ge=1)
+    project_identifier: str
+    project_name: str
+    permissions: WorkPackagePermissions
+    eligible: bool = False
+
+
 class InstructorParticipantCreateRequest(BaseModel):
     """Payload for POST /api/v1/instructor/participants."""
 
@@ -94,6 +122,8 @@ class OpenProjectIdentityUpdate(BaseModel):
 
     user_id: int | None = Field(default=None, ge=1)
     login: str | None = None
+    projects: list[CourseProjectAccess] = Field(default_factory=list)
+    selected_project_id: int | None = Field(default=None, ge=1)
 
     @field_validator("login")
     @classmethod
@@ -127,6 +157,7 @@ class OpenProjectBootstrapConfig(BaseModel):
     project_id: int
     project_identifier: str
     project_name: str
+    course_projects: list[CourseProject] = Field(default_factory=list)
 
     @field_validator("base_url")
     @classmethod
@@ -216,6 +247,7 @@ class ParticipantMatrixEntry(BaseModel):
     project_id: int
     project_identifier: str
     project_name: str = ""
+    access_projects: list[CourseProjectAccess] = Field(default_factory=list)
     has_active_session: bool = False
     task_statuses: dict[TaskId, RunStatus]
     selected_method: str | None = None

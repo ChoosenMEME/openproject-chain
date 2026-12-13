@@ -21,6 +21,7 @@ from openproject_chain.schemas.api import (
     ClientRecoveryRequest,
     ClientRunReportRequest,
     ClientSessionResponse,
+    CourseProject,
     InstructorDashboardResponse,
     InstructorParticipantCreateRequest,
     InstructorParticipantUpdateRequest,
@@ -67,6 +68,7 @@ def _build_bootstrap_response(
     participant: ParticipantRecord,
     settings: ServerSettings,
     unlocked_tasks: list[TaskId],
+    course_projects: list[CourseProject],
 ) -> ClientBootstrapResponse:
     deadline_date = compute_deadline_date(
         settings.scenario_current_date,
@@ -83,6 +85,7 @@ def _build_bootstrap_response(
             project_id=participant.project_id,
             project_identifier=participant.project_identifier,
             project_name=participant.project_name,
+            course_projects=course_projects,
         ),
         scenario=ScenarioBootstrapConfig(
             current_date=settings.scenario_current_date,
@@ -192,7 +195,9 @@ def create_server_app(
             )
         except DuplicateDisplayNameError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
-        bootstrap = _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
+        bootstrap = _build_bootstrap_response(
+            participant, cfg, db.get_unlocked_tasks(), db.list_course_projects(participant.id)
+        )
         return ClientSessionResponse(
             **bootstrap.model_dump(),
             session_token=raw_token,
@@ -210,9 +215,31 @@ def create_server_app(
                 detail="Benutzer-ID und Benutzername müssen gemeinsam gesetzt werden.",
             )
         try:
-            return db.update_openproject_identity(
-                participant.id, body.user_id, body.login, cfg.openproject_base_url.rstrip("/")
+            allowed = {p.project_id: p for p in db.list_course_projects(participant.id)}
+            projects = [
+                p.model_copy(
+                    update={
+                        "project_name": allowed[p.project_id].project_name,
+                        "project_identifier": allowed[p.project_id].project_identifier,
+                    }
+                )
+                for p in body.projects
+                if p.project_id in allowed
+            ]
+            updated = db.update_openproject_identity(
+                participant.id,
+                body.user_id,
+                body.login,
+                cfg.openproject_base_url.rstrip("/"),
+                projects=projects if body.user_id is not None else [],
             )
+            if body.selected_project_id is not None:
+                if body.selected_project_id not in {p.project_id for p in projects}:
+                    raise ValueError(
+                        "Das ausgewählte Projekt wurde nicht als Kursprojekt gemeldet."
+                    )
+                updated = db.assign_course_project(participant.id, body.selected_project_id)
+            return updated
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
@@ -229,7 +256,9 @@ def create_server_app(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Ungültiger Wiederherstellungscode.",
             )
-        bootstrap = _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
+        bootstrap = _build_bootstrap_response(
+            participant, cfg, db.get_unlocked_tasks(), db.list_course_projects(participant.id)
+        )
         return ClientSessionResponse(**bootstrap.model_dump(), session_token=raw_token)
 
     @fastapi_app.get("/api/v1/client/bootstrap", response_model=ClientBootstrapResponse)
@@ -237,7 +266,9 @@ def create_server_app(
         participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
     ) -> ClientBootstrapResponse:
         """Return current OpenProject config, scenario settings, and unlocked tasks."""
-        return _build_bootstrap_response(participant, cfg, db.get_unlocked_tasks())
+        return _build_bootstrap_response(
+            participant, cfg, db.get_unlocked_tasks(), db.list_course_projects(participant.id)
+        )
 
     @fastapi_app.get("/api/v1/client/events")
     async def client_events(

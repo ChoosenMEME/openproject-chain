@@ -7,10 +7,15 @@
 <div class="ds-page-head">
   <div>
     <h1>Lokale Einstellungen &amp; API-Key</h1>
-    <p>Ihr persönlicher OpenProject-API-Key bleibt auf diesem Client. An den Workshop-Server werden nur die nach der Prüfung ermittelte Benutzer-ID und der Benutzername übertragen.</p>
+    <p>Ihr persönlicher OpenProject-API-Key bleibt auf diesem Client. An den Workshop-Server werden nur Benutzer-ID, Benutzername, Kursprojekte und der ermittelte Berechtigungsstatus übertragen.</p>
     <a class="ds-btn" href="{{ bootstrap.openproject.base_url }}" target="_blank" rel="noopener noreferrer">
       {{ icon("external_link") }}<span>OpenProject öffnen</span>
     </a>
+    {% if project_url %}
+    <a class="ds-btn" href="{{ project_url }}" target="_blank" rel="noopener noreferrer">
+      {{ icon("external_link") }}<span>Kursprojekt öffnen</span>
+    </a>
+    {% endif %}
   </div>
 </div>
 
@@ -80,6 +85,30 @@
     </button>
   </form>
 </section>
+
+{% if access_status and access_status.projects %}
+<section class="ds-card ds-stack" aria-label="Kursprojekte und Berechtigungen">
+  <div class="ds-card-head"><h2>Ermittelte Kursprojekte</h2></div>
+  <p class="muted">Die Prüfung liest nur OpenProject-Daten. Erstellen, Bearbeiten und Löschen werden anhand der verfügbaren API-Aktionen eingeschätzt.</p>
+  {% for project in access_status.projects %}
+  <div class="ds-card ds-stack">
+    <strong>{{ project.project_name }}</strong>
+    <div class="ds-row">
+      <span class="ds-status {{ 'success' if project.permissions.read else 'danger' }}">Lesen: {{ 'Ja' if project.permissions.read else 'Nein' }}</span>
+      <span class="ds-status {{ 'success' if project.permissions.create else 'danger' }}">Erstellen: {{ 'Ja' if project.permissions.create else 'Nein' }}</span>
+      <span class="ds-status {{ 'success' if project.permissions.edit else 'danger' }}">Bearbeiten: {{ 'Ja' if project.permissions.edit else 'Nein' }}</span>
+      <span class="ds-status {{ 'success' if project.permissions.delete else 'warning' }}">Löschen: {{ 'Ja' if project.permissions.delete else ('Nein' if project.permissions.delete is sameas false else 'Nicht nachgewiesen') }}</span>
+    </div>
+    {% if bootstrap.openproject.project_id == 0 and project.eligible and not access_status.selected_project_id %}
+    <form method="post" action="/settings/project">
+      <input type="hidden" name="project_id" value="{{ project.project_id }}">
+      <button type="submit" class="ds-btn ds-btn-primary">{{ icon("check") }}<span>Dieses Kursprojekt auswählen</span></button>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
 
 <section class="ds-card ds-stack">
   <div class="ds-card-head">

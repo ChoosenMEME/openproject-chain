@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from openproject_chain.schemas.api import (
     TASK_IDS,
     ClientRunReportRequest,
+    CourseProject,
+    CourseProjectAccess,
     InstructorDashboardResponse,
     ParticipantMatrixEntry,
     RunStatus,
@@ -32,6 +35,7 @@ class ParticipantRecord(BaseModel):
     openproject_user_id: int | None = None
     openproject_login: str | None = None
     openproject_instance: str | None = None
+    access_projects: list[CourseProjectAccess] = Field(default_factory=list)
     project_id: int
     project_identifier: str
     project_name: str
@@ -94,6 +98,7 @@ class ServerDatabase:
                     openproject_user_id INTEGER,
                     openproject_login TEXT,
                     openproject_instance TEXT,
+                    access_projects_json TEXT NOT NULL DEFAULT '[]',
                     created_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS task_runs (
@@ -160,6 +165,11 @@ class ServerDatabase:
                 conn.execute("ALTER TABLE participants ADD COLUMN openproject_login TEXT")
             if "openproject_instance" not in columns:
                 conn.execute("ALTER TABLE participants ADD COLUMN openproject_instance TEXT")
+            if "access_projects_json" not in columns:
+                conn.execute(
+                    "ALTER TABLE participants ADD COLUMN access_projects_json "
+                    "TEXT NOT NULL DEFAULT '[]'"
+                )
             if "recovery_token_hash" not in columns:
                 conn.execute("ALTER TABLE participants ADD COLUMN recovery_token_hash TEXT")
             conn.execute(
@@ -300,6 +310,10 @@ class ServerDatabase:
                 if row["openproject_instance"] is not None
                 else None
             ),
+            access_projects=[
+                CourseProjectAccess.model_validate(item)
+                for item in json.loads(str(row["access_projects_json"]))
+            ],
             project_id=int(row["project_id"]),
             project_identifier=str(row["project_identifier"]),
             project_name=str(row["project_name"]),
@@ -315,7 +329,8 @@ class ServerDatabase:
                 """
                 SELECT id, display_name, session_token_hash, project_id,
                        project_identifier, project_name, created_at,
-                       openproject_user_id, openproject_login, openproject_instance
+                       openproject_user_id, openproject_login, openproject_instance,
+                       access_projects_json
                 FROM participants
                 WHERE session_token_hash = ?
                 LIMIT 1
@@ -332,7 +347,8 @@ class ServerDatabase:
                 """
                 SELECT id, display_name, session_token_hash, project_id,
                        project_identifier, project_name, created_at,
-                       openproject_user_id, openproject_login, openproject_instance
+                       openproject_user_id, openproject_login, openproject_instance,
+                       access_projects_json
                 FROM participants
                 WHERE id = ?
                 LIMIT 1
@@ -350,7 +366,8 @@ class ServerDatabase:
                 """
                 SELECT id, display_name, session_token_hash, project_id,
                        project_identifier, project_name, created_at,
-                       openproject_user_id, openproject_login, openproject_instance
+                       openproject_user_id, openproject_login, openproject_instance,
+                       access_projects_json
                 FROM participants
                 WHERE display_name_normalized = ?
                 LIMIT 1
@@ -367,15 +384,85 @@ class ServerDatabase:
                 """
                 SELECT id, display_name, session_token_hash, project_id,
                        project_identifier, project_name, created_at,
-                       openproject_user_id, openproject_login, openproject_instance
+                       openproject_user_id, openproject_login, openproject_instance,
+                       access_projects_json
                 FROM participants
                 ORDER BY id ASC
                 """
             ).fetchall()
         return [self._row_to_participant(row) for row in rows]
 
+    def list_course_projects(self, participant_id: int) -> list[CourseProject]:
+        """List project IDs approved on this server, including reservation state."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn:
+            rows = conn.execute(
+                """SELECT project_id, project_identifier, project_name,
+                          MAX(CASE WHEN id != ? AND name_claimed = 1 THEN 1 ELSE 0 END) AS reserved
+                   FROM participants WHERE project_id > 0
+                   GROUP BY project_id ORDER BY project_name, project_id""",
+                (participant_id,),
+            ).fetchall()
+        return [
+            CourseProject(
+                project_id=int(row["project_id"]),
+                project_identifier=str(row["project_identifier"]),
+                project_name=str(row["project_name"]),
+            )
+            for row in rows
+            if not bool(row["reserved"])
+        ]
+
+    def assign_course_project(self, participant_id: int, project_id: int) -> ParticipantRecord:
+        """Assign only a server-known, unclaimed project without replacing a prior assignment."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute(
+                "SELECT project_id FROM participants WHERE id = ?", (participant_id,)
+            ).fetchone()
+            if current is None:
+                raise ValueError("Teilnehmer nicht gefunden.")
+            current_id = int(current["project_id"])
+            if current_id > 0 and current_id != project_id:
+                raise ValueError("Eine abweichende serverseitige Projektzuordnung besteht bereits.")
+            rows = conn.execute(
+                """SELECT id, project_identifier, project_name, name_claimed
+                   FROM participants WHERE project_id = ? ORDER BY name_claimed DESC, id""",
+                (project_id,),
+            ).fetchall()
+            if not rows:
+                raise ValueError("Dieses Projekt ist nicht für das Seminar freigegeben.")
+            if any(int(row["id"]) != participant_id and bool(row["name_claimed"]) for row in rows):
+                raise ValueError("Dieses Kursprojekt ist bereits einer anderen Person zugewiesen.")
+            if current_id == 0:
+                project = rows[0]
+                conn.execute(
+                    """UPDATE participants SET project_id = ?, project_identifier = ?,
+                       project_name = ? WHERE id = ?""",
+                    (
+                        project_id,
+                        str(project["project_identifier"]),
+                        str(project["project_name"]),
+                        participant_id,
+                    ),
+                )
+                conn.execute(
+                    "DELETE FROM participants WHERE project_id = ? "
+                    "AND id != ? AND name_claimed = 0",
+                    (project_id, participant_id),
+                )
+        updated = self.get_participant_by_id(participant_id)
+        assert updated is not None
+        return updated
+
     def update_openproject_identity(
-        self, participant_id: int, user_id: int | None, login: str | None, instance: str
+        self,
+        participant_id: int,
+        user_id: int | None,
+        login: str | None,
+        instance: str,
+        projects: list[CourseProjectAccess] | None = None,
     ) -> ParticipantRecord:
         """Replace or clear a participant's verified OpenProject identity."""
         self._ensure_initialized()
@@ -385,10 +472,16 @@ class ServerDatabase:
                     """
                     UPDATE participants
                     SET openproject_user_id = ?, openproject_login = ?,
-                        openproject_instance = ?
+                        openproject_instance = ?, access_projects_json = ?
                     WHERE id = ?
                     """,
-                    (user_id, login, instance if user_id is not None else None, participant_id),
+                    (
+                        user_id,
+                        login,
+                        instance if user_id is not None else None,
+                        json.dumps([p.model_dump(mode="json") for p in (projects or [])]),
+                        participant_id,
+                    ),
                 )
                 if cursor.rowcount == 0:
                     raise ValueError("Teilnehmer nicht gefunden.")
@@ -493,7 +586,7 @@ class ServerDatabase:
         with contextlib.closing(self._connect()) as conn, conn:
             cursor = conn.execute(
                 "UPDATE participants SET session_token_hash = NULL, "
-                "recovery_token_hash = ? WHERE id = ?",
+                "recovery_token_hash = ?, name_claimed = 1 WHERE id = ?",
                 (token_hash, participant_id),
             )
             return cursor.rowcount > 0
@@ -654,6 +747,7 @@ class ServerDatabase:
                     project_id=p.project_id,
                     project_identifier=p.project_identifier,
                     project_name=p.project_name,
+                    access_projects=p.access_projects,
                     has_active_session=p.has_active_session,
                     task_statuses=statuses,
                     selected_method=method,

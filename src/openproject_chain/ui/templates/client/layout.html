@@ -52,6 +52,12 @@
     {{ icon("external_link") }}
     <span>OpenProject öffnen</span>
   </a>
+  {% if project_url %}
+  <a href="{{ project_url }}" target="_blank" rel="noopener noreferrer">
+    {{ icon("external_link") }}
+    <span>Kursprojekt öffnen</span>
+  </a>
+  {% endif %}
 </nav>
 {% endblock %}
 

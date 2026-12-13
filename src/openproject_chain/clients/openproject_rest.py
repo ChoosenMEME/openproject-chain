@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from typing import Any
@@ -155,6 +156,13 @@ class OpenProjectRESTClient:
     def list_projects(self, page_size: int = 100) -> list[dict[str, Any]]:
         """List accessible OpenProject projects."""
         return self._collect_paginated("/api/v3/projects", page_size=page_size)
+
+    def list_capabilities(self, user_id: int) -> list[dict[str, Any]]:
+        """List capabilities visible for one principal without changing resources."""
+        filters = [{"principal": {"operator": "=", "values": [str(user_id)]}}]
+        return self._collect_paginated(
+            "/api/v3/capabilities", extra_params={"filters": json.dumps(filters)}
+        )
 
     def get_project(self, project_id_or_identifier: int | str) -> dict[str, Any]:
         """Fetch a single project by numeric ID or identifier."""

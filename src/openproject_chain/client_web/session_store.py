@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from openproject_chain.clients.openproject_mcp import AuthScheme
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
@@ -22,7 +22,11 @@ from openproject_chain.schemas.api import (
     ClientRecoveryRequest,
     ClientRunReportRequest,
     ClientSessionResponse,
+    CourseProject,
+    CourseProjectAccess,
     TaskId,
+    WorkPackagePermissions,
+    validate_openproject_base_url,
 )
 from openproject_chain.schemas.polls import ClientPollOut
 
@@ -47,6 +51,9 @@ class OpenProjectAccessStatus(BaseModel):
     project_name: str | None = None
     openproject_user_id: int | None = None
     openproject_login: str | None = None
+    projects: list[CourseProjectAccess] = Field(default_factory=list)
+    selected_project_id: int | None = None
+    missing_permissions: list[str] = Field(default_factory=list)
 
 
 class CachedClientState(BaseModel):
@@ -76,10 +83,12 @@ def verify_openproject_access(
     api_key: str,
     project_id: int | str,
     *,
+    course_projects: list[CourseProject] | None = None,
+    required_permissions: tuple[str, ...] = ("read", "create", "edit"),
     auth_scheme: AuthScheme = "bearer",
     transport: httpx.BaseTransport | None = None,
 ) -> OpenProjectAccessStatus:
-    """Verify that ``api_key`` can access ``project_id`` on ``base_url`` via REST API v3."""
+    """Discover approved projects and read-only evidence of WP permissions."""
     cleaned_key = api_key.strip()
     if not cleaned_key:
         return OpenProjectAccessStatus(
@@ -92,11 +101,26 @@ def verify_openproject_access(
             ),
         )
 
+    try:
+        validated_url = validate_openproject_base_url(base_url)
+    except ValueError:
+        return OpenProjectAccessStatus(ok=False, message="Ungültige OpenProject-Serveradresse.")
+    approved = {
+        p.project_id: p
+        for p in (
+            course_projects
+            if course_projects is not None
+            else [CourseProject(project_id=int(project_id), project_identifier="", project_name="")]
+            if str(project_id).isdigit() and int(project_id) > 0
+            else []
+        )
+    }
     identity_user_id: int | None = None
     identity_login: str | None = None
+    assigned_id = int(project_id) if str(project_id).isdigit() else 0
     try:
         with OpenProjectRESTClient(
-            base_url=base_url,
+            base_url=validated_url,
             api_key=cleaned_key,
             auth_scheme=auth_scheme,
             max_get_retries=1,
@@ -122,23 +146,118 @@ def verify_openproject_access(
                 )
             identity_user_id = user_id
             identity_login = login.strip()
-            if str(project_id) == "0":
-                return OpenProjectAccessStatus(
-                    ok=True,
-                    status_code=200,
-                    message="OpenProject-Benutzer geprüft; ein Kursprojekt wird noch zugewiesen.",
-                    openproject_user_id=identity_user_id,
-                    openproject_login=identity_login,
+            discovered = rest_client.list_projects()
+            try:
+                capabilities = rest_client.list_capabilities(user_id)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code not in {403, 404, 405, 501}:
+                    raise
+                capabilities = []
+            projects: list[CourseProjectAccess] = []
+            for project in discovered:
+                raw_id = project.get("id")
+                if not isinstance(raw_id, int) or raw_id not in approved:
+                    continue
+                approved_project = approved[raw_id]
+                if not approved_project.available and raw_id != assigned_id:
+                    continue
+                raw_links = project.get("_links")
+                links: dict[str, Any] = raw_links if isinstance(raw_links, dict) else {}
+                cap_actions: set[str] = set()
+                for capability in capabilities:
+                    cap_links = capability.get("_links")
+                    if not isinstance(cap_links, dict):
+                        continue
+                    principal = cap_links.get("principal")
+                    context = cap_links.get("context")
+                    action = cap_links.get("action")
+                    if (
+                        not isinstance(principal, dict)
+                        or not isinstance(context, dict)
+                        or not isinstance(action, dict)
+                    ):
+                        continue
+                    if principal.get("href") != f"/api/v3/users/{user_id}":
+                        continue
+                    if context.get("href") not in {
+                        f"/api/v3/projects/{raw_id}",
+                        f"/api/v3/workspaces/{raw_id}",
+                    }:
+                        continue
+                    cap_actions.add(str(action.get("href", "")).rsplit("/api/v3/actions/", 1)[-1])
+                try:
+                    work_packages = rest_client.list_work_packages(raw_id)
+                    can_read = True
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code not in {403, 404}:
+                        raise
+                    work_packages = []
+                    can_read = False
+                wp_links = [
+                    wp.get("_links", {})
+                    for wp in work_packages
+                    if isinstance(wp, dict) and isinstance(wp.get("_links"), dict)
+                ]
+                can_create = (
+                    "work_packages/create" in cap_actions
+                    or "createWorkPackageImmediate" in links
+                    or "createWorkPackage" in links
                 )
-            project = rest_client.get_project(project_id)
-        project_name = str(project.get("name") or f"Projekt #{project_id}")
+                can_edit = (
+                    bool({"work_packages/edit", "work_packages/update"} & cap_actions)
+                    or "editWorkPackage" in links
+                    or any("update" in item or "editWorkPackage" in item for item in wp_links)
+                )
+                can_delete = bool(
+                    {"work_packages/delete", "work_packages/destroy"} & cap_actions
+                ) or any("delete" in item for item in wp_links)
+                permissions = WorkPackagePermissions(
+                    read=can_read,
+                    create=can_create,
+                    edit=can_edit,
+                    delete=can_delete if work_packages or capabilities else None,
+                )
+                projects.append(
+                    CourseProjectAccess(
+                        project_id=raw_id,
+                        project_identifier=str(
+                            project.get("identifier") or approved_project.project_identifier
+                        ),
+                        project_name=str(project.get("name") or approved_project.project_name),
+                        permissions=permissions,
+                        eligible=can_read and can_create and can_edit,
+                    )
+                )
+        assigned = next((p for p in projects if p.project_id == assigned_id), None)
+        eligible = [p for p in projects if p.eligible]
+        selected_id = eligible[0].project_id if assigned_id == 0 and len(eligible) == 1 else None
+        selected = assigned or next((p for p in projects if p.project_id == selected_id), None)
+        missing = (
+            [name for name in required_permissions if not getattr(selected.permissions, name)]
+            if selected is not None
+            else list(required_permissions)
+        )
+        if assigned_id > 0 and assigned is None:
+            message = "Kein Zugriff auf das serverseitig zugewiesene Kursprojekt."
+        elif assigned_id == 0 and len(eligible) > 1:
+            message = "Mehrere geeignete Kursprojekte gefunden. Bitte eines auswählen."
+        elif assigned_id == 0 and selected is None:
+            message = "Kein geeignetes freigegebenes Kursprojekt gefunden."
+        elif missing:
+            message = "Erforderliche Arbeitspaket-Berechtigungen fehlen: " + ", ".join(missing)
+        else:
+            assert selected is not None
+            message = f"OpenProject-Projekt {selected.project_name} und Berechtigungen geprüft."
         return OpenProjectAccessStatus(
-            ok=True,
-            status_code=200,
-            message=f"Zugriff auf Projekt #{project_id} ({project_name}) erfolgreich geprüft.",
-            project_name=project_name,
+            ok=selected is not None and not missing,
+            status_code=200 if selected is not None and not missing else 403,
+            message=message,
+            project_name=selected.project_name if selected is not None else None,
             openproject_user_id=identity_user_id,
             openproject_login=identity_login,
+            projects=projects,
+            selected_project_id=selected_id,
+            missing_permissions=missing,
         )
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code
@@ -163,7 +282,7 @@ def verify_openproject_access(
             return OpenProjectAccessStatus(
                 ok=False,
                 status_code=code,
-                message=f"Kein Zugriff auf das zugewiesene Projekt #{project_id} (HTTP {code}).",
+                message=f"Kein Zugriff auf die Kursprojekte (HTTP {code}).",
                 hint=(
                     "Bitte prüfen Sie, ob Ihr OpenProject-Benutzer Mitglied dieses Projekts ist, "
                     "oder wenden Sie sich an den Dozenten."
@@ -365,13 +484,24 @@ class WorkshopServerClient:
         return ClientSessionResponse.model_validate(resp.json())
 
     async def update_openproject_identity(
-        self, session_token: str, user_id: int | None, login: str | None
+        self,
+        session_token: str,
+        user_id: int | None,
+        login: str | None,
+        *,
+        projects: list[CourseProjectAccess] | None = None,
+        selected_project_id: int | None = None,
     ) -> None:
         """Sync only verified identity metadata; never transmit the personal key."""
         async with self._client() as client:
             resp = await client.put(
                 "/api/v1/client/openproject-identity",
-                json={"user_id": user_id, "login": login},
+                json={
+                    "user_id": user_id,
+                    "login": login,
+                    "projects": [p.model_dump(mode="json") for p in (projects or [])],
+                    "selected_project_id": selected_project_id,
+                },
                 headers={"Authorization": f"Bearer {session_token}"},
             )
         if resp.status_code >= 400:

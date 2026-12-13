@@ -229,7 +229,20 @@
         {% for p in dashboard.participants %}
         <tr>
           <td><span class="ds-row"><strong>{{ p.display_name }}</strong><span aria-hidden="true">·</span><span>{{ p.openproject_login or "Nicht verknüpft" }}</span></span></td>
-          <td>{% if p.project_id %}<code class="opc-code">#{{ p.project_id }}</code> <small>{{ p.project_identifier }}</small>{% else %}<span class="ds-status warning">Nicht zugewiesen</span>{% endif %}</td>
+          <td>
+            {% if p.project_id %}<strong>{{ p.project_name }}</strong> <code class="opc-code">#{{ p.project_id }}</code>
+            {% else %}<span class="ds-status warning">Nicht zugewiesen</span>{% endif %}
+            {% for project in p.access_projects if project.project_id == p.project_id or p.project_id == 0 %}
+            {% if p.project_id == 0 %}<small>{{ project.project_name }}</small>{% endif %}
+            <div class="ds-row" aria-label="Vom Client gemeldete Arbeitspaket-Berechtigungen">
+              <span class="ds-status {{ 'success' if project.permissions.read else 'danger' }}">Lesen: {{ 'Ja' if project.permissions.read else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.create else 'danger' }}">Erstellen: {{ 'Ja' if project.permissions.create else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.edit else 'danger' }}">Bearbeiten: {{ 'Ja' if project.permissions.edit else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.delete else 'warning' }}">Löschen: {{ 'Ja' if project.permissions.delete else ('Nein' if project.permissions.delete is sameas false else 'Nicht nachgewiesen') }}</span>
+            </div>
+            {% endfor %}
+            {% if p.project_id and not p.access_projects %}<span class="ds-status warning">Berechtigungen nicht nachgewiesen</span>{% endif %}
+          </td>
           <td>
             <span class="ds-status {% if p.has_active_session %}success{% endif %}">
               {{ icon("check" if p.has_active_session else "lock") }}

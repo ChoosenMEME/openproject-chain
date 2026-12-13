@@ -6,6 +6,7 @@ import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
 from typing import Any, Protocol, cast
+from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, Form, Request, Response, status
@@ -68,7 +69,7 @@ from openproject_chain.workflows.task2c_time_travel import (
     replay_from_checkpoint,
 )
 
-AccessChecker = Callable[[str, str, int | str], OpenProjectAccessStatus]
+AccessChecker = Callable[..., OpenProjectAccessStatus]
 
 
 class ClientWorkflowRunner(Protocol):
@@ -368,11 +369,33 @@ def create_client_app(
             "has_api_key": bool(effective_key),
             "key_source": key_source,
             "access_status": access_status,
+            "project_url": (
+                f"{bootstrap.openproject.base_url}/projects/"
+                f"{quote(bootstrap.openproject.project_identifier, safe='')}"
+                if bootstrap.openproject.project_id > 0
+                else None
+            ),
         }
 
-    def _check_access_for_run(
+    def _verify_access(
+        bootstrap: ClientBootstrapResponse,
+        key: str,
+        *,
+        required_permissions: tuple[str, ...] = ("read", "create", "edit"),
+    ) -> OpenProjectAccessStatus:
+        return checker(
+            bootstrap.openproject.base_url,
+            key,
+            bootstrap.openproject.project_id,
+            course_projects=bootstrap.openproject.course_projects,
+            required_permissions=required_permissions,
+        )
+
+    async def _check_access_for_run(
         session: LocalClientSession,
         bootstrap: ClientBootstrapResponse,
+        *,
+        required_permissions: tuple[str, ...] = ("read",),
     ) -> tuple[str, OpenProjectAccessStatus]:
         effective_key, _source = resolve_effective_api_key(session, cfg)
         if not effective_key:
@@ -391,22 +414,40 @@ def create_client_app(
             )
             fastapi_app.state.latest_access_status = status_obj
             return effective_key, status_obj
-        status_obj = checker(
-            bootstrap.openproject.base_url,
-            effective_key,
-            bootstrap.openproject.project_id,
+        status_obj = _verify_access(
+            bootstrap, effective_key, required_permissions=required_permissions
         )
         fastapi_app.state.latest_access_status = status_obj
+        sync_error = await _sync_openproject_identity(session, status_obj)
+        if sync_error:
+            status_obj.hint = f"{status_obj.hint} {sync_error}".strip()
         return effective_key, status_obj
 
     async def _sync_openproject_identity(
-        session: LocalClientSession, access_status: OpenProjectAccessStatus | None
+        session: LocalClientSession,
+        access_status: OpenProjectAccessStatus | None,
+        *,
+        selected_project_id: int | None = None,
     ) -> str | None:
         """Send only verified identity metadata through the existing client session."""
         user_id = access_status.openproject_user_id if access_status else None
         login = access_status.openproject_login if access_status else None
+        projects = access_status.projects if access_status else []
+        target_project_id = (
+            selected_project_id
+            if selected_project_id is not None
+            else access_status.selected_project_id
+            if access_status
+            else None
+        )
         try:
-            await srv.update_openproject_identity(session.session_token, user_id, login)
+            await srv.update_openproject_identity(
+                session.session_token,
+                user_id,
+                login,
+                projects=projects,
+                selected_project_id=target_project_id,
+            )
         except (WorkshopServerError, httpx.HTTPError):
             return "OpenProject-Zuordnung konnte nicht zum Kursserver übertragen werden."
         return None
@@ -573,11 +614,7 @@ def create_client_app(
                 ),
             )
 
-        access_status = checker(
-            bootstrap.openproject.base_url,
-            effective_key,
-            bootstrap.openproject.project_id,
-        )
+        access_status = _verify_access(bootstrap, effective_key)
         fastapi_app.state.latest_access_status = access_status
         sync_error = await _sync_openproject_identity(updated_session, access_status)
         if sync_error:
@@ -603,6 +640,17 @@ def create_client_app(
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
+        if access_status.selected_project_id is not None:
+            refreshed_session, refreshed_bootstrap, refreshed_offline = await resolve_client_state(
+                store, srv
+            )
+            if refreshed_session is not None and refreshed_bootstrap is not None:
+                updated_session, bootstrap, is_offline = (
+                    refreshed_session,
+                    refreshed_bootstrap,
+                    refreshed_offline,
+                )
+
         return templates.TemplateResponse(
             request,
             "client/settings.html",
@@ -619,13 +667,19 @@ def create_client_app(
         if session is None or bootstrap is None:
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         effective_key, _source = resolve_effective_api_key(session, cfg)
-        access_status = checker(
-            bootstrap.openproject.base_url,
-            effective_key,
-            bootstrap.openproject.project_id,
-        )
+        access_status = _verify_access(bootstrap, effective_key)
         fastapi_app.state.latest_access_status = access_status
         sync_error = await _sync_openproject_identity(session, access_status)
+        if not sync_error and access_status.selected_project_id is not None:
+            refreshed_session, refreshed_bootstrap, refreshed_offline = await resolve_client_state(
+                store, srv
+            )
+            if refreshed_session is not None and refreshed_bootstrap is not None:
+                session, bootstrap, is_offline = (
+                    refreshed_session,
+                    refreshed_bootstrap,
+                    refreshed_offline,
+                )
         return templates.TemplateResponse(
             request,
             "client/settings.html",
@@ -648,6 +702,48 @@ def create_client_app(
                 if sync_error
                 else (status.HTTP_200_OK if access_status.ok else status.HTTP_400_BAD_REQUEST)
             ),
+        )
+
+    @fastapi_app.post("/settings/project", response_class=HTMLResponse)
+    async def settings_select_project(request: Request, project_id: int = Form(...)) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        effective_key, _ = resolve_effective_api_key(session, cfg)
+        access_status = _verify_access(bootstrap, effective_key)
+        fastapi_app.state.latest_access_status = access_status
+        candidate = next(
+            (p for p in access_status.projects if p.project_id == project_id and p.eligible),
+            None,
+        )
+        if bootstrap.openproject.project_id > 0 or candidate is None:
+            return templates.TemplateResponse(
+                request,
+                "client/settings.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "settings", session),
+                    "api_key_error": "Dieses Kursprojekt kann nicht ausgewählt werden.",
+                    "flash_message": None,
+                },
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        sync_error = await _sync_openproject_identity(
+            session, access_status, selected_project_id=project_id
+        )
+        if sync_error:
+            return templates.TemplateResponse(
+                request,
+                "client/settings.html",
+                {
+                    **_base_ctx(bootstrap, is_offline, "settings", session),
+                    "api_key_error": sync_error,
+                    "flash_message": None,
+                },
+                status_code=status.HTTP_409_CONFLICT,
+            )
+        return RedirectResponse(
+            url="/settings?flash=Kursprojekt+zugewiesen.",
+            status_code=status.HTTP_303_SEE_OTHER,
         )
 
     @fastapi_app.get("/events/stream")
@@ -732,7 +828,7 @@ def create_client_app(
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         if "1A" not in bootstrap.unlocked_tasks:
             return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 1A gesperrt.")
-        effective_key, access_status = _check_access_for_run(session, bootstrap)
+        effective_key, access_status = await _check_access_for_run(session, bootstrap)
         if not access_status.ok:
             return templates.TemplateResponse(
                 request,
@@ -812,7 +908,7 @@ def create_client_app(
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         if "1B" not in bootstrap.unlocked_tasks:
             return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 1B gesperrt.")
-        effective_key, access_status = _check_access_for_run(session, bootstrap)
+        effective_key, access_status = await _check_access_for_run(session, bootstrap)
         if not access_status.ok:
             return templates.TemplateResponse(
                 request,
@@ -892,7 +988,7 @@ def create_client_app(
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         if "2A" not in bootstrap.unlocked_tasks:
             return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2A gesperrt.")
-        effective_key, access_status = _check_access_for_run(session, bootstrap)
+        effective_key, access_status = await _check_access_for_run(session, bootstrap)
         if not access_status.ok:
             return templates.TemplateResponse(
                 request,
@@ -1015,7 +1111,10 @@ def create_client_app(
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         if "2B" not in bootstrap.unlocked_tasks:
             return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2B gesperrt.")
-        effective_key, access_status = _check_access_for_run(session, bootstrap)
+        needed = ("read",) if execution_mode == "dry_run" else ("read", "create", "edit")
+        effective_key, access_status = await _check_access_for_run(
+            session, bootstrap, required_permissions=needed
+        )
         if not access_status.ok:
             return templates.TemplateResponse(
                 request,
@@ -1078,7 +1177,12 @@ def create_client_app(
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         if "2B" not in bootstrap.unlocked_tasks:
             return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2B gesperrt.")
-        effective_key, access_status = _check_access_for_run(session, bootstrap)
+        previous = fastapi_app.state.latest_snapshots.get(thread_id)
+        dry_run = previous is not None and previous.state.get("execution_mode") == "dry_run"
+        needed = ("read",) if dry_run else ("read", "create", "edit")
+        effective_key, access_status = await _check_access_for_run(
+            session, bootstrap, required_permissions=needed
+        )
         if not access_status.ok:
             return templates.TemplateResponse(
                 request,
@@ -1158,7 +1262,7 @@ def create_client_app(
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         if "2C" not in bootstrap.unlocked_tasks:
             return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2C gesperrt.")
-        effective_key, access_status = _check_access_for_run(session, bootstrap)
+        effective_key, access_status = await _check_access_for_run(session, bootstrap)
         if not access_status.ok:
             checkpoints = await runner.history_2c(cfg, thread_id=thread_id)
             return templates.TemplateResponse(
@@ -1212,7 +1316,7 @@ def create_client_app(
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         if "2C" not in bootstrap.unlocked_tasks:
             return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2C gesperrt.")
-        effective_key, access_status = _check_access_for_run(session, bootstrap)
+        effective_key, access_status = await _check_access_for_run(session, bootstrap)
         if not access_status.ok:
             checkpoints = await runner.history_2c(cfg, thread_id=thread_id)
             return templates.TemplateResponse(
@@ -1265,7 +1369,7 @@ def create_client_app(
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         if "2C" not in bootstrap.unlocked_tasks:
             return Response(status_code=status.HTTP_403_FORBIDDEN, content="Aufgabe 2C gesperrt.")
-        effective_key, access_status = _check_access_for_run(session, bootstrap)
+        effective_key, access_status = await _check_access_for_run(session, bootstrap)
         if not access_status.ok:
             checkpoints = await runner.history_2c(cfg, thread_id=thread_id)
             return templates.TemplateResponse(
