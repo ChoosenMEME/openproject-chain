@@ -58,6 +58,13 @@ class ServerDatabase:
         conn.row_factory = sqlite3.Row
         return conn
 
+    def open_connection(self) -> sqlite3.Connection:
+        """Return an initialised connection (foreign keys on); caller must close it."""
+        self._ensure_initialized()
+        conn = self._connect()
+        conn.execute("PRAGMA foreign_keys = ON")
+        return conn
+
     def _ensure_initialized(self) -> None:
         if self._initialized:
             return
@@ -94,6 +101,30 @@ class ServerDatabase:
                     revision_count INTEGER,
                     summary TEXT,
                     created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS polls (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    question TEXT NOT NULL,
+                    poll_type TEXT NOT NULL CHECK (
+                        poll_type IN ('single_choice', 'multiple_choice', 'scale', 'open_text')
+                    ),
+                    options_json TEXT NOT NULL DEFAULT '[]',
+                    status TEXT NOT NULL DEFAULT 'draft' CHECK (
+                        status IN ('draft', 'open', 'closed')
+                    ),
+                    anonymous INTEGER NOT NULL DEFAULT 0,
+                    show_results_to_clients INTEGER NOT NULL DEFAULT 0,
+                    sort_order INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS poll_responses (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+                    participant_id INTEGER NOT NULL,
+                    answer_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(poll_id, participant_id)
                 );
                 """
             )

@@ -1,0 +1,47 @@
+{
+  "polls": [
+    {
+      "title": "Vorkenntnisse",
+      "question": "Wie vertraut sind Sie mit OpenProject?",
+      "poll_type": "single_choice",
+      "options": ["Noch nie genutzt", "Grundkenntnisse", "Regelmäßige Nutzung", "Administrator"],
+      "anonymous": true,
+      "show_results_to_clients": true
+    },
+    {
+      "title": "Interessen",
+      "question": "Welche Aufgabenstufen interessieren Sie am meisten? (Mehrfachauswahl)",
+      "poll_type": "multiple_choice",
+      "options": [
+        "1A MCP-Agent",
+        "1B Feedbackanalyse",
+        "2A Lineare Planung",
+        "2B LangGraph & HITL",
+        "2C Time Travel"
+      ],
+      "anonymous": true,
+      "show_results_to_clients": true
+    },
+    {
+      "title": "Selbsteinschätzung KI",
+      "question": "Wie sicher fühlen Sie sich im Umgang mit LLM-Agenten?",
+      "poll_type": "scale",
+      "scale": {
+        "min": 1,
+        "max": 5,
+        "min_label": "Unsicher",
+        "max_label": "Sehr sicher"
+      },
+      "anonymous": true,
+      "show_results_to_clients": false
+    },
+    {
+      "title": "Erwartungen",
+      "question": "Was möchten Sie heute aus dem Workshop mitnehmen?",
+      "poll_type": "open_text",
+      "max_length": 280,
+      "anonymous": true,
+      "show_results_to_clients": false
+    }
+  ]
+}
