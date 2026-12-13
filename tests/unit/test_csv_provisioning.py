@@ -163,9 +163,9 @@ class _FakeOpenProjectServer:
             pid = int(path.split("/")[4])
             body = json.loads(request.content)
             wp_id = self._alloc_id()
-            wp = {"id": wp_id, "lockVersion": 0, **body}
-            self.work_packages.setdefault(pid, []).append(wp)
-            return httpx.Response(201, json=wp)
+            created_wp = {"id": wp_id, "lockVersion": 0, **body}
+            self.work_packages.setdefault(pid, []).append(created_wp)
+            return httpx.Response(201, json=created_wp)
 
         if path.startswith("/api/v3/work_packages/") and path.rsplit("/", 1)[-1].isdigit():
             wp_id = int(path.rsplit("/", 1)[-1])
