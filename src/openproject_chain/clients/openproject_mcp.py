@@ -29,6 +29,7 @@ AuthScheme = Literal["bearer", "basic"]
 MCPTransport = Literal["streamable_http", "sse"]
 SessionFactory = Callable[[], AbstractAsyncContextManager[Any]]
 
+
 def build_openproject_auth_headers(
     api_key: str,
     auth_scheme: AuthScheme = "bearer",

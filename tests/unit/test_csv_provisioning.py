@@ -321,8 +321,7 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         assert first.synced_participants == 2
         for work_packages in fake.work_packages.values():
             by_ref = {
-                extract_ref(wp["subject"], wp["description"]["raw"]): wp
-                for wp in work_packages
+                extract_ref(wp["subject"], wp["description"]["raw"]): wp for wp in work_packages
             }
             assert all(not wp["subject"].startswith("[WP-") for wp in work_packages)
             assert by_ref["WP-11"]["date"] == "2026-12-07"

@@ -280,7 +280,8 @@ def parse_projects_csv(
             project_description=row.get("project_description", ""),
             application_submitted_date=parsed_application_date,
             members=[CsvMemberSpec(member_login=member_login, role=DEFAULT_PROJECT_ROLE)]
-            if member_login else [],
+            if member_login
+            else [],
         )
 
     if work_packages_csv is None:
@@ -290,7 +291,8 @@ def parse_projects_csv(
         return list(grouped.values()), errors
     wp_headers, wp_rows = _read_csv_rows(work_packages_csv)
     wp_missing = [
-        col for col in WORK_PACKAGES_REQUIRED_COLUMNS
+        col
+        for col in WORK_PACKAGES_REQUIRED_COLUMNS
         if col not in wp_headers and not (col == "effort_days" and "effort_hours" in wp_headers)
     ]
     if wp_missing:
