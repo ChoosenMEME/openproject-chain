@@ -298,9 +298,9 @@ def test_server_restricts_assignment_to_known_unclaimed_course_projects(tmp_path
         ).status_code
         == 409
     )
-    bob_projects = client.get("/api/v1/client/bootstrap", headers=bob_auth).json()[
-        "openproject"
-    ]["course_projects"]
+    bob_projects = client.get("/api/v1/client/bootstrap", headers=bob_auth).json()["openproject"][
+        "course_projects"
+    ]
     assert {p["project_id"] for p in bob_projects} == {202}
 
 
