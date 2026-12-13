@@ -165,6 +165,8 @@ LLM_STRUCTURED_OUTPUT_METHOD=json_schema
 3. **`WP-05`:** *„Für Interviews mit Verwaltungsmitarbeitern benötigen Sie zwingend ein kurzes Datenschutz- und Einwilligungskonzept (DSGVO). Legen Sie das als eigenes Arbeitspaket mit hoher Priorität an, bevor Sie die Leitfäden versenden.“*
 4. **`WP-09`:** *„Schönes Layout-Template haben Sie im Exposé verwendet, behalten Sie die Zitierweise nach APA 7 einfach so bei. Ansonsten alles gut für die Endredaktion.“*
 
+Nicht jedes Arbeitspaket benötigt einen Kommentar. Weitere Kommentare pro Person sind zulässig.
+
 **Eskalationskommentar (`--stage 2`, an `WP-06`):**
 * *„Wichtige Rückmeldung: Alle fünf zugesagten Interviewpartner aus den kommunalen Behörden haben aufgrund einer internen Haushaltssperre und Personalengpässen abgesagt. Innerhalb der verbleibenden 6 Wochen (30 Arbeitstage) stehen keine neuen Interviewpartner mehr zur Verfügung. Die qualitative Interviewstudie ist damit nicht durchführbar. Die Abgabefrist bleibt unverändert. Bitte stellen Sie die Arbeit auf eine tragfähige alternative Forschungsmethode um und passen Sie Forschungsfrage sowie den gesamten verbleibenden Projektplan an.“*
 
@@ -316,7 +318,7 @@ Arbeite die folgenden Meilensteine **strikt sequenziell** ab. Führe nach jedem 
 4. **Client-Server & Login:** Client startet mit minimaler `.env.client` (ohne Docker oder mit Docker), meldet sich mit vorab angelegtem Anzeigenamen an `https://dswvi.dynv6.net` an, nutzt ausschließlich den eigenen persönlichen OpenProject-API-Key und persistiert die Session lokal in `DATA_DIR/client_session.json`.
 5. **Progressive Unlock (SSE):** Freischalten einer Aufgabe im Instructor-UI entsperrt diese binnen 1 Sekunde im Client-UI; Offline-Fallback greift bei Server-Ausfall.
 6. **OpenProject-18-MCP & Seeding:** `Stage 1` und `Stage 2` erzeugen reproduzierbar 10 Arbeitspakete, Relationen und Kommentare; Schreibzugriffe außerhalb der eigenen `project_id` werfen `PermissionError`.
-7. **Aufgabe 1A & 1B:** 1A nutzt MCP autonom ohne LangChain; 1B nutzt programmatisches MCP + LCEL + Pydantic + fachliche Validierung (`CREATE`, `UPDATE`, `IGNORE`, Warnung bei `WP-03`).
+7. **Aufgabe 1A & 1B:** 1A nutzt MCP autonom ohne LangChain; 1B nutzt programmatisches MCP + LCEL + Pydantic + fachliche Validierung (`CREATE`, `UPDATE`, `IGNORE`, Warnung bei `WP-03`). Die Vorschläge richten sich nach den tatsächlich vorhandenen Kommentaren.
 8. **Aufgabe 2A:** 7-stufige lineare Kette erkennt reale Zeit-/Kapazitäts- oder Zyklusfehler ohne künstliches Scheitern und bricht kontrolliert ab.
 9. **Aufgabe 2B:** LangGraph überarbeitet invalide Pläne gezielt, eskaliert nach `max_revisions`, holt HITL-Freigabe im Browser ein und schreibt via MCP nach OpenProject.
 10. **Aufgabe 2C & Seiteneffekt-Schutz:** Interrupt → Container löschen → `resume` funktioniert über `checkpoints.sqlite`; `replay` und `fork` verändern keine Original-Checkpoints, liefern alle 8 Vergleichskriterien und erzeugen garantiert keine doppelten OpenProject-Writes.

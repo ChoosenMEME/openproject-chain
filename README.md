@@ -2,6 +2,8 @@
 
 > **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](SERVER_SETUP.md) dokumentiert.
 
+Die Aufgaben 1A bis 2C mit Musterlösungen sind in [AUFGABEN_UND_LOESUNGEN.md](AUFGABEN_UND_LOESUNGEN.md) erklärt. Das Dokument enthält Lösungen und eignet sich zur Nachbereitung.
+
 **OpenProject-Chain** verbindet KI-Workflows (nativer MCP-Agent, LangChain LCEL, LangGraph mit Human-in-the-Loop, Checkpointing & Time Travel) direkt mit einer **OpenProject-18-Instanz** und dem zentralen Workshop-Server (`https://dswvi.dynv6.net`).
 
 ---

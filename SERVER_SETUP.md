@@ -131,7 +131,7 @@ Zeilen mit demselben `project_identifier` werden automatisch demselben OpenProje
 | `effort_days` | Ja | Aufwand in Arbeitstagen (alternativ `effort_hours`; `0` bei Meilensteinen) |
 | `wp_description` | Ja | Beschreibung des Arbeitspakets (kann leer sein) |
 | `depends_on` | Ja | Vorgänger-Ref(s), z. B. `WP-01` oder `WP-01;WP-02` (leer falls ohne Vorgänger) |
-| `comment` | Ja | Optionaler initialer Betreuerkommentar (kann leer sein) |
+| `comment` | Ja | Optionaler initialer Betreuerkommentar (kann leer sein; mehrere kommentierte AP pro Person sind möglich) |
 
 ### Beispiel-Aufrufe
 
@@ -159,7 +159,7 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 
 - **Teilnehmer manuell verwalten:** Anzeigenamen (`display_name`) und zugewiesene `openproject_project_id` anlegen, bearbeiten, löschen oder bei einem Gerätewechsel die aktive Client-Session mit **„Session zurücksetzen“** freigeben.
 - **Aufgaben-Freischaltung (`1A`–`2C`):** Jede Stufe einzeln freischalten oder sperren – alle verbundenen Clients erhalten die Änderung sofort per SSE.
-- **OpenProject-Szenario-Steuerung:** **Seed Stage 1**, **Seed Stage 2** (Eskalationskommentar auf `WP-07`) und **Reset** für alle Projekte oder einzelne Teilnehmer.
+- **OpenProject-Szenario-Steuerung:** **Seed Stage 1**, **Seed Stage 2** (Eskalationskommentar auf `WP-06`) und **Reset** für alle Projekte oder einzelne Teilnehmer.
 - **Live-Fortschrittsmatrix:** Echtzeit-Übersicht aller Teilnehmer, deren Session-Status (`Aktiv` / `Offen`) und des Status jeder Aufgabenstufe (`Gesperrt`, `Bereit`, `Läuft`, `Validierungsfehler`, `Wartet auf HITL`, `Abgeschlossen`, `Abgebrochen`).
 - **Plenums-Vergleichsansicht:** Aggregiert gewählte Forschungsmethode, Gesamtaufwand (AT) und zeitlichen Puffer (AT) aus den Aufgaben `2B` / `2C` für die Diskussion im Plenum.
 
