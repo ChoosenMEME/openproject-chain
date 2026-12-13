@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% from "partials/icons.html" import icon %}
 
+{% block favicon_href %}/static/favicon/client.png{% endblock %}
+
 {% block head_extra %}
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/vendor/htmx-ext-sse.js" defer></script>
