@@ -176,6 +176,20 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 - **Live-Fortschrittsmatrix:** Echtzeit-Übersicht aller Teilnehmer, deren Session-Status (`Aktiv` / `Offen`) und des Status jeder Aufgabenstufe (`Gesperrt`, `Bereit`, `Läuft`, `Validierungsfehler`, `Wartet auf HITL`, `Abgeschlossen`, `Abgebrochen`).
 - **Plenums-Vergleichsansicht:** Aggregiert gewählte Forschungsmethode, Gesamtaufwand (AT) und zeitlichen Puffer (AT) aus den Aufgaben `2B` / `2C` für die Diskussion im Plenum.
 
+### Live-Umfragen (Mentimeter-ähnlich)
+
+Unter **`/instructor/polls`** verwalten Sie Fragen mit Live-Auswertung. Daten liegen additiv in `server.sqlite` (Tabellen `polls`, `poll_responses`); die Aufgaben 1A–2C sind nicht betroffen.
+
+**Fragen erstellen:** Formular „Neue Frage anlegen“ – Titel, Fragetext und Typ `single_choice`, `multiple_choice` (2–12 Optionen, eine pro Zeile), `scale` (Min/Max, höchstens 11 Stufen, optionale Endbeschriftungen) oder `open_text` (maximale Länge). Optionen: **anonym** (keine Teilnehmernamen in Anzeige und Export) und **Ergebnisse für Teilnehmende sichtbar**. Neue Fragen starten als `draft`; Typ und Optionen sind gesperrt, sobald Antworten vorliegen.
+
+**Ablauf:** *Starten* (`open`, Teilnehmende sehen die Frage sofort) → *Schließen* (`closed`, keine Antworten mehr; bei freigegebenen Ergebnissen bleibt die Frage mit Ergebnis sichtbar) → *Zurücksetzen* (löscht alle Antworten, zurück auf `draft`; mit Bestätigung). Teilnehmende dürfen ihre Antwort bis zum Schließen ändern, pro Frage und Person existiert genau eine Antwort.
+
+**Import:** Per Datei-Upload auf der Seite oder `POST /api/v1/instructor/polls/import` (JSON). Format: Liste oder `{"polls": [...]}` mit den Feldern `title`, `question`, `poll_type`, `options`, `scale`, `max_length`, `anonymous`, `show_results_to_clients`. Importierte Fragen sind Entwürfe. Beispiel mit allen vier Typen: `scripts/examples/polls.example.json` (max. 512 KB).
+
+**Export:** Pro Frage als JSON oder CSV (`GET /api/v1/instructor/polls/{id}/export?format=json|csv`); CSV-Zellen sind gegen Tabellenkalkulations-Formeln geschützt.
+
+**Präsentationsmodus (Beamer):** *Präsentieren* öffnet `/instructor/polls/{id}/present` – ohne Seitenleiste, mit großer Schrift, Live-Zähler `X / Y abgegeben` (Y = Teilnehmende mit aktiver Session, mindestens X) und Live-Balken bzw. Karten (Freitext). Steuerung: *Ergebnisse ein-/ausblenden* (gilt gleichzeitig für die Teilnehmenden), *Starten/Schließen*, *Vorherige/Nächste Frage* (wechselt nur die Ansicht, ändert keinen Status; Tastatur: Pfeil links/rechts, Esc beendet). Die Ansicht aktualisiert sich über den separaten Instructor-SSE-Stream `GET /api/v1/instructor/polls/events`.
+
 ### Server-CLI & Skripte
 
 - `openproject-chain serve`: Startet den Workshop-Server (`--host`, `--port`).
@@ -199,6 +213,17 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 | `DELETE /api/v1/instructor/participants/{id}` | Instructor-Cookie | Teilnehmer löschen |
 | `PATCH /api/v1/instructor/tasks/{task_id}` | Instructor-Cookie | Aufgabenstufe freischalten/sperren + SSE-Broadcast |
 | `POST /api/v1/instructor/seed` | Instructor-Cookie | Stage 1, Stage 2 oder Reset ausführen |
+| `GET /api/v1/client/polls` | Client Bearer | Offene Umfragen (und geschlossene mit freigegebenen Ergebnissen) inkl. eigener Antwort |
+| `PUT /api/v1/client/polls/{id}/answer` | Client Bearer | Antwort senden/ändern (`409` wenn nicht `open`, `422` ungültig) |
+| `GET /api/v1/client/polls/{id}/results` | Client Bearer | Freigegebene Ergebnisse (`403` sonst) |
+| `GET/POST /api/v1/instructor/polls` | Instructor-Cookie | Fragen auflisten / anlegen |
+| `GET/PATCH/DELETE /api/v1/instructor/polls/{id}` | Instructor-Cookie | Frage lesen / ändern / löschen |
+| `POST /api/v1/instructor/polls/{id}/open\|close\|reset` | Instructor-Cookie | Statuswechsel bzw. Antworten löschen |
+| `POST /api/v1/instructor/polls/import` | Instructor-Cookie | Bulk-Import (JSON) |
+| `GET /api/v1/instructor/polls/{id}/results` / `…/export` | Instructor-Cookie | Auswertung / JSON- bzw. CSV-Export |
+| `GET /api/v1/instructor/polls/events` | Instructor-Cookie | SSE-Stream für Präsentationsansicht |
+
+Neue SSE-Events auf `/api/v1/client/events`: `poll_opened`, `poll_closed`, `poll_results_updated` (Ergebnis-Updates nur, wenn die Ergebnisse freigegeben sind).
 
 ---
 
