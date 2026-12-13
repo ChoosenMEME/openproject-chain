@@ -151,7 +151,10 @@ class PlanValidator:
                 ef_map[ref] = ef
 
                 start_offset = math.floor(es)
-                if wp.effort_days == 0.0:
+                if wp.ref_id == "WP-10" and wp.work_package_type == "Milestone":
+                    start_date = self.deadline_date
+                    due_date = self.deadline_date
+                elif wp.effort_days == 0.0:
                     due_offset = max(0, math.ceil(ef) - 1) if ef > 0 else 0
                     start_date = add_workdays(self.start_origin, due_offset)
                     due_date = start_date
@@ -201,7 +204,10 @@ class PlanValidator:
         )
 
         # Rule 6: MISSING_OR_LATE_MILESTONE
-        milestones = [wp for wp in active_open_wps if wp.work_package_type == "Milestone"]
+        milestones = [
+            wp for wp in active_open_wps
+            if wp.work_package_type == "Milestone" and wp.ref_id == "WP-10"
+        ]
         if len(milestones) != 1:
             issues.append(
                 ValidationIssue(

@@ -219,9 +219,27 @@ def test_valid_plan_passes_and_computes_cpm_schedule() -> None:
     assert report.critical_path_days == 28.0
     assert report.total_effort_days == 28.0
     assert report.buffer_days == 2.0
-    assert report.deadline_date == date(2026, 12, 11)
-    assert report.calculated_schedule["WP-04"].start_date == date(2026, 11, 2)
+    assert report.deadline_date == date(2027, 2, 8)
+    assert report.calculated_schedule["WP-04"].start_date == date(2026, 12, 15)
+    assert report.calculated_schedule["WP-10"].due_date == date(2027, 2, 8)
     assert report.calculated_schedule["WP-10"].due_date <= report.deadline_date
+
+
+def test_additional_control_milestone_is_allowed() -> None:
+    plan = _valid_plan()
+    plan.work_packages.append(
+        PlannedWorkPackage(
+            ref_id="WP-14",
+            title="Methodik abgestimmt",
+            work_package_type="Milestone",
+            action="create",
+            effort_days=0.0,
+            depends_on=["WP-05"],
+            phase="methodology",
+        )
+    )
+    report = validate_project_plan(plan, _scenario_context())
+    assert report.is_valid
 
 
 def test_rule_1_closed_wp_modified() -> None:

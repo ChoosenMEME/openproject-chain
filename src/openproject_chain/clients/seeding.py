@@ -12,6 +12,7 @@ from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
 from openproject_chain.config import DEFAULT_HOURS_PER_WORKDAY, DEFAULT_SCENARIO_CURRENT_DATE
 from openproject_chain.domain.calendar_utils import (
     add_workdays,
+    compute_application_date,
     compute_deadline_date,
     hours_to_iso8601,
     next_workday,
@@ -28,7 +29,7 @@ class WorkPackageSeedSpec(BaseModel):
     work_package_type: Literal["Task", "Milestone"]
     status_name: Literal["Closed", "In progress", "New"]
     effort_days: float
-    depends_on: str | None = None
+    depends_on: tuple[str, ...] = ()
     start_offset_from_current: int
     duration_workdays: int
 
@@ -61,7 +62,7 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Task",
         status_name="Closed",
         effort_days=5.0,
-        depends_on=None,
+        depends_on=(),
         start_offset_from_current=-15,
         duration_workdays=5,
     ),
@@ -71,17 +72,17 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Task",
         status_name="Closed",
         effort_days=5.0,
-        depends_on="WP-01",
+        depends_on=("WP-01",),
         start_offset_from_current=-10,
         duration_workdays=5,
     ),
     WorkPackageSeedSpec(
         ref_id="WP-03",
-        title="Exposé erstellen & einreichen",
+        title="Exposé und Forschungsfrage finalisieren",
         work_package_type="Task",
         status_name="Closed",
         effort_days=5.0,
-        depends_on="WP-02",
+        depends_on=("WP-02",),
         start_offset_from_current=-5,
         duration_workdays=5,
     ),
@@ -91,7 +92,7 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Task",
         status_name="In progress",
         effort_days=5.0,
-        depends_on="WP-03",
+        depends_on=("WP-03", "WP-12"),
         start_offset_from_current=0,
         duration_workdays=5,
     ),
@@ -101,8 +102,8 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Task",
         status_name="New",
         effort_days=4.0,
-        depends_on="WP-04",
-        start_offset_from_current=5,
+        depends_on=("WP-13",),
+        start_offset_from_current=7,
         duration_workdays=4,
     ),
     WorkPackageSeedSpec(
@@ -111,8 +112,8 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Task",
         status_name="New",
         effort_days=6.0,
-        depends_on="WP-05",
-        start_offset_from_current=9,
+        depends_on=("WP-14",),
+        start_offset_from_current=12,
         duration_workdays=6,
     ),
     WorkPackageSeedSpec(
@@ -121,8 +122,8 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Task",
         status_name="New",
         effort_days=6.0,
-        depends_on="WP-06",
-        start_offset_from_current=15,
+        depends_on=("WP-06",),
+        start_offset_from_current=18,
         duration_workdays=6,
     ),
     WorkPackageSeedSpec(
@@ -131,8 +132,8 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Task",
         status_name="New",
         effort_days=4.0,
-        depends_on="WP-07",
-        start_offset_from_current=21,
+        depends_on=("WP-15",),
+        start_offset_from_current=25,
         duration_workdays=4,
     ),
     WorkPackageSeedSpec(
@@ -141,8 +142,8 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Task",
         status_name="New",
         effort_days=3.0,
-        depends_on="WP-08",
-        start_offset_from_current=25,
+        depends_on=("WP-08",),
+        start_offset_from_current=29,
         duration_workdays=3,
     ),
     WorkPackageSeedSpec(
@@ -151,9 +152,49 @@ STAGE_1_WORK_PACKAGES: tuple[WorkPackageSeedSpec, ...] = (
         work_package_type="Milestone",
         status_name="New",
         effort_days=0.0,
-        depends_on="WP-09",
+        depends_on=("WP-16",),
         start_offset_from_current=29,
         duration_workdays=0,
+    ),
+    WorkPackageSeedSpec(
+        ref_id="WP-11",
+        title="Antrag eingereicht",
+        work_package_type="Milestone",
+        status_name="Closed",
+        effort_days=0.0,
+        depends_on=(),
+        start_offset_from_current=-6,
+        duration_workdays=0,
+    ),
+    WorkPackageSeedSpec(
+        ref_id="WP-12",
+        title="Genehmigung des Antrags abwarten",
+        work_package_type="Task",
+        status_name="Closed",
+        effort_days=0.0,
+        depends_on=("WP-11",),
+        start_offset_from_current=-5,
+        duration_workdays=5,
+    ),
+    WorkPackageSeedSpec(
+        ref_id="WP-13", title="Datenzugang und Quellenlage prüfen",
+        work_package_type="Task", status_name="New", effort_days=2.0,
+        depends_on=("WP-04",), start_offset_from_current=5, duration_workdays=2,
+    ),
+    WorkPackageSeedSpec(
+        ref_id="WP-14", title="Methodik und Erhebungsplan abgestimmt",
+        work_package_type="Milestone", status_name="New", effort_days=0.0,
+        depends_on=("WP-05",), start_offset_from_current=11, duration_workdays=0,
+    ),
+    WorkPackageSeedSpec(
+        ref_id="WP-15", title="Datenerhebung und Auswertung abgeschlossen",
+        work_package_type="Milestone", status_name="New", effort_days=0.0,
+        depends_on=("WP-07",), start_offset_from_current=24, duration_workdays=0,
+    ),
+    WorkPackageSeedSpec(
+        ref_id="WP-16", title="Abgabefassung geprüft",
+        work_package_type="Milestone", status_name="New", effort_days=0.0,
+        depends_on=("WP-09",), start_offset_from_current=32, duration_workdays=0,
     ),
 )
 
@@ -196,8 +237,8 @@ STAGE_2_ESCALATION_COMMENT = CommentSeedSpec(
     body=(
         "Wichtige Rückmeldung: Alle fünf zugesagten Interviewpartner aus den kommunalen "
         "Behörden haben aufgrund einer internen Haushaltssperre und Personalengpässen abgesagt. "
-        "Innerhalb der verbleibenden 6 Wochen (30 Arbeitstage) stehen keine neuen "
-        "Interviewpartner mehr zur Verfügung. Die qualitative Interviewstudie ist damit nicht "
+        "Bis zur Abgabefrist stehen keine neuen Interviewpartner mehr zur Verfügung. "
+        "Die qualitative Interviewstudie ist damit nicht "
         "durchführbar. Die Abgabefrist bleibt unverändert. Bitte stellen Sie die Arbeit auf eine "
         "tragfähige alternative Forschungsmethode um und passen Sie Forschungsfrage sowie den "
         "gesamten verbleibenden Projektplan an."
@@ -208,12 +249,18 @@ STAGE_2_ESCALATION_COMMENT = CommentSeedSpec(
 def build_work_package_schedule(
     current_date: date = DEFAULT_SCENARIO_CURRENT_DATE,
 ) -> dict[str, tuple[date, date]]:
-    """Compute (start_date, due_date) pairs for all 10 canonical work packages."""
+    """Compute (start_date, due_date) pairs for all canonical work packages."""
     origin = next_workday(current_date)
     schedule: dict[str, tuple[date, date]] = {}
     for spec in STAGE_1_WORK_PACKAGES:
         start_date = add_workdays(origin, spec.start_offset_from_current)
-        if spec.duration_workdays <= 0:
+        if spec.ref_id == "WP-10":
+            start_date = compute_deadline_date(current_date)
+            due_date = start_date
+        elif spec.ref_id == "WP-11":
+            start_date = compute_application_date(current_date)
+            due_date = start_date
+        elif spec.duration_workdays <= 0:
             due_date = start_date
         else:
             due_date = add_workdays(start_date, spec.duration_workdays - 1)
@@ -266,7 +313,7 @@ def seed_stage_1(
     hours_per_workday: float = DEFAULT_HOURS_PER_WORKDAY,
     reset_first: bool = True,
 ) -> SeedResult:
-    """Seed the initial 10 work packages, 9 relations, and 4 Stage 1 supervisor comments."""
+    """Seed the canonical plan and four Stage 1 supervisor comments."""
     deleted_count = 0
     if reset_first:
         reset_res = reset_project(rest_client, project_id)
@@ -309,9 +356,9 @@ def seed_stage_1(
 
     created_relations = 0
     for spec in STAGE_1_WORK_PACKAGES:
-        if spec.depends_on is not None:
+        for predecessor_ref in spec.depends_on:
             from_id = wp_ids[spec.ref_id]
-            to_id = wp_ids[spec.depends_on]
+            to_id = wp_ids[predecessor_ref]
             rest_client.create_relation(
                 from_id=from_id,
                 to_id=to_id,

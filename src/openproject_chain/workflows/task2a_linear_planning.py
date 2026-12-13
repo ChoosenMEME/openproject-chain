@@ -110,12 +110,12 @@ def build_linear_planning_chain(
             (
                 "system",
                 "Analysiere die harten Rahmenbedingungen des Projekts (Closed-Arbeitspakete, "
-                "verbleibende Arbeitstage, feste Abgabefrist, blockierte Interviewstudie).",
+                "Planungsbudget in Arbeitstagen, feste Abgabefrist, blockierte Interviewstudie).",
             ),
             (
                 "human",
                 "Aktuelles Datum: {current_date}\nAbgabefrist: {deadline_date}\n"
-                "Verbleibende Arbeitstage: {remaining_workdays}\n\n{context_text}",
+                "Planungsbudget: {remaining_workdays} AT\n\n{context_text}",
             ),
         ]
     )
@@ -124,7 +124,7 @@ def build_linear_planning_chain(
             (
                 "system",
                 "Wähle eine tragfähige alternative Forschungsmethode (ohne neue Interviews), die "
-                "innerhalb der verbleibenden Arbeitstage realistisch durchführbar ist.",
+                "innerhalb des Planungsbudgets realistisch durchführbar ist.",
             ),
             (
                 "human",
@@ -150,12 +150,14 @@ def build_linear_planning_chain(
             (
                 "system",
                 "Erstelle einen vollständigen Projektplan als ProjectPlan-JSON. Beachte:\n"
-                "- Closed-WPs (WP-01..WP-03) behalten action='keep' unverändert.\n"
+                "- Closed-WPs (WP-01..WP-03, WP-11 und WP-12) behalten "
+                "action='keep' unverändert.\n"
                 "- WP-05, WP-06, WP-07 müssen explizit mit action='cancel' oder 'update' "
                 "(ohne Interview-Begriffe im Titel) vorkommen.\n"
                 "- Pflichtphasen: methodology, data_collection_analysis, discussion, "
                 "writing_submission.\n"
-                "- Exakt 1 aktiver Abgabe-Milestone (effort_days=0).",
+                "- Exakt 1 aktiver Abgabe-Milestone WP-10 (effort_days=0); "
+                "sein festes Abgabedatum bleibt unverändert.",
             ),
             (
                 "human",
@@ -173,7 +175,7 @@ def build_linear_planning_chain(
             ),
             (
                 "human",
-                "Verfügbare Arbeitstage: {remaining_workdays} AT (Frist {deadline_date})\n\n"
+                "Planungsbudget: {remaining_workdays} AT (Frist {deadline_date})\n\n"
                 "Entwurf:\n{draft_plan_json}",
             ),
         ]

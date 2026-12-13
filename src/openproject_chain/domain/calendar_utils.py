@@ -55,11 +55,21 @@ def workdays_between(start: date, end: date) -> int:
     return count
 
 
+def compute_project_start_date(current_date: date) -> date:
+    """Find the beginning of the 15 completed workdays before the scenario day."""
+    return add_workdays(next_workday(current_date), -15)
+
+
+def compute_application_date(current_date: date) -> date:
+    """Place submission six workdays before the scenario day, ahead of approval week."""
+    return add_workdays(next_workday(current_date), -6)
+
+
 def compute_deadline_date(current_date: date, remaining_workdays: int = 30) -> date:
-    """Compute inclusive deadline date for remaining_workdays starting from current_date."""
+    """Compute the fixed deadline; the workday budget does not change this date."""
     if remaining_workdays < 1:
         raise ValueError("remaining_workdays must be >= 1.")
-    return add_workdays(next_workday(current_date), remaining_workdays - 1)
+    return compute_application_date(current_date) + timedelta(days=63)
 
 
 def hours_to_iso8601(hours: float) -> str:

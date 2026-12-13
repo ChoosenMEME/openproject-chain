@@ -191,8 +191,8 @@ def build_planning_graph(
         [
             (
                 "system",
-                "Analysiere die harten Rahmenbedingungen des Projekts (Closed-WPs, verbleibende "
-                "Arbeitstage, feste Abgabefrist, blockierte Interviewstudie).",
+                "Analysiere die harten Rahmenbedingungen des Projekts (Closed-WPs, "
+                "Planungsbudget, feste Abgabefrist, blockierte Interviewstudie).",
             ),
             (
                 "human",
@@ -233,14 +233,16 @@ def build_planning_graph(
             (
                 "system",
                 "Erstelle einen vollständigen, durchführbaren ProjectPlan. Regeln:\n"
-                "- Closed-WPs behalten action='keep' unverändert.\n"
+                "- Closed-WPs einschließlich WP-11 (Antrag) und WP-12 (Wartewoche) "
+                "behalten action='keep' unverändert.\n"
                 "- WP-05, WP-06, WP-07 müssen explizit mit action='cancel' oder 'update' "
                 "(ohne Interview-Begriffe im Titel) vorkommen.\n"
                 "- Kritischer Pfad <= {remaining_workdays} AT UND Gesamtaufwand <= "
                 "{remaining_workdays} AT.\n"
                 "- Pflichtphasen: methodology, data_collection_analysis, discussion, "
                 "writing_submission.\n"
-                "- Exakt 1 aktiver Abgabe-Milestone (effort_days=0).",
+                "- Exakt 1 aktiver Abgabe-Milestone WP-10 (effort_days=0); "
+                "sein festes Abgabedatum bleibt unverändert.",
             ),
             (
                 "human",

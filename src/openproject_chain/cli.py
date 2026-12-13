@@ -210,6 +210,10 @@ def provision_csv(
         Path | None,
         typer.Option("--projects-csv", help="Path to projects.csv."),
     ] = None,
+    work_packages_csv: Annotated[
+        Path | None,
+        typer.Option("--work-packages-csv", help="Path to work_packages.csv."),
+    ] = None,
     dry_run: Annotated[
         bool,
         typer.Option("--dry-run", help="Validate CSVs and show planned actions without writing."),
@@ -242,10 +246,13 @@ def provision_csv(
         report = provision_from_csv(
             users_csv=users_csv,
             projects_csv=projects_csv,
+            work_packages_csv=work_packages_csv,
             dry_run=True,
             sync_server_db=sync_server_db,
             server_db=server_db,
             hours_per_workday=settings.hours_per_workday,
+            scenario_current_date=settings.scenario_current_date,
+            remaining_workdays=settings.remaining_workdays,
         )
     else:
         api_key = settings.openproject_api_key.strip()
@@ -260,11 +267,14 @@ def provision_csv(
             report = provision_from_csv(
                 users_csv=users_csv,
                 projects_csv=projects_csv,
+                work_packages_csv=work_packages_csv,
                 rest_client=client,
                 dry_run=False,
                 sync_server_db=sync_server_db,
                 server_db=server_db,
                 hours_per_workday=settings.hours_per_workday,
+                scenario_current_date=settings.scenario_current_date,
+                remaining_workdays=settings.remaining_workdays,
             )
 
     if report.validation_errors:

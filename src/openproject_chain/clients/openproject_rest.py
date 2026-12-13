@@ -188,6 +188,10 @@ class OpenProjectRESTClient:
             page_size=page_size,
         )
 
+    def get_work_package(self, work_package_id: int) -> dict[str, Any]:
+        """Fetch one work package, including its current lock version."""
+        return self._request_get(f"/api/v3/work_packages/{work_package_id}")
+
     def create_work_package(
         self,
         project_id: int | str,

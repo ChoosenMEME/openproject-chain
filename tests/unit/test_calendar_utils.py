@@ -8,7 +8,9 @@ import pytest
 
 from openproject_chain.domain.calendar_utils import (
     add_workdays,
+    compute_application_date,
     compute_deadline_date,
+    compute_project_start_date,
     days_to_hours,
     hours_to_days,
     hours_to_iso8601,
@@ -38,13 +40,17 @@ def test_add_workdays_and_deadline_date() -> None:
     assert add_workdays(start, 29) == date(2026, 12, 11)  # 30th workday inclusive
     assert add_workdays(date(2026, 11, 9), -1) == date(2026, 11, 6)
 
-    assert compute_deadline_date(start, 30) == date(2026, 12, 11)
+    scenario_today = date(2026, 12, 15)
+    assert compute_project_start_date(scenario_today) == date(2026, 11, 24)
+    assert compute_application_date(scenario_today) == date(2026, 12, 7)
+    assert compute_deadline_date(scenario_today) == date(2027, 2, 8)
+    assert compute_deadline_date(scenario_today, 20) == date(2027, 2, 8)
     assert workdays_between(start, date(2026, 12, 11)) == 29
     assert workdays_between(date(2026, 12, 11), start) == -29
     assert workdays_between(start, start) == 0
 
     with pytest.raises(ValueError):
-        compute_deadline_date(start, 0)
+        compute_deadline_date(scenario_today, 0)
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,33 @@
+project_identifier,wp_ref,wp_title,wp_type,wp_status,effort_days,wp_description,depends_on,comment
+ws-ada-lovelace,WP-01,Themenfindung & Grobkonzept,Task,Closed,5,Erstes Themenkonzept abgestimmt,,
+ws-ada-lovelace,WP-02,Vorläufige Literaturrecherche,Task,Closed,5,Erste Literaturbasis zu KI-Agenten,WP-01,
+ws-ada-lovelace,WP-03,Exposé erstellen & einreichen,Task,Closed,5,Exposé vom Betreuer angenommen,WP-02,Gutes Exposé! Fokus auf KI-Governance in öffentlichen Verwaltungen beibehalten.
+ws-ada-lovelace,WP-04,Vertiefte Literaturanalyse & Theorie,Task,In progress,5,Theoretischer Rahmen und Begriffsabgrenzung,WP-03;WP-12,Bitte den EU AI Act (Verordnung 2024/1689) unbedingt noch mit aufnehmen.
+ws-ada-lovelace,WP-05,Entwicklung Interviewleitfaden,Task,New,4,Leitfaden für qualitative Experteninterviews,WP-13,Vor dem Start bitte noch Datenschutz-Checkliste (DSGVO) abklären.
+ws-ada-lovelace,WP-06,Durchführung Experteninterviews (5 Behörden),Task,New,6,Fünf halbstrukturierte Experteninterviews,WP-14,
+ws-ada-lovelace,WP-07,Transkription & Qualitative Inhaltsanalyse,Task,New,6,Transkription und Codierung nach Mayring,WP-06,Hinweis: Transkription dauert erfahrungsgemäß länger (mind. 12–16 AT statt 6 AT).
+ws-ada-lovelace,WP-08,Diskussion Handlungsempfehlungen & Grenzen,Task,New,4,Synthese der Ergebnisse und Limitationen,WP-15,
+ws-ada-lovelace,WP-09,Endredaktion Layout & Lektorat,Task,New,3,Formale Korrektur und Satz,WP-08,
+ws-ada-lovelace,WP-10,Finale Abgabe Bachelorarbeit,Milestone,New,0,Feste Abgabefrist der Bachelorarbeit,WP-16,
+ws-grace-hopper,WP-01,Themenfindung & Grobkonzept,Task,Closed,5,Erstes Themenkonzept abgestimmt,,
+ws-grace-hopper,WP-02,Vorläufige Literaturrecherche,Task,Closed,5,Erste Literaturbasis zu KI-Agenten,WP-01,
+ws-grace-hopper,WP-03,Exposé erstellen & einreichen,Task,Closed,5,Exposé vom Betreuer angenommen,WP-02,
+ws-grace-hopper,WP-04,Vertiefte Literaturanalyse & Theorie,Task,In progress,5,Theoretischer Rahmen und Begriffsabgrenzung,WP-03;WP-12,
+ws-grace-hopper,WP-05,Entwicklung Interviewleitfaden,Task,New,4,Leitfaden für qualitative Experteninterviews,WP-13,
+ws-grace-hopper,WP-06,Durchführung Experteninterviews (5 Behörden),Task,New,6,Fünf halbstrukturierte Experteninterviews,WP-14,
+ws-grace-hopper,WP-07,Transkription & Qualitative Inhaltsanalyse,Task,New,6,Transkription und Codierung nach Mayring,WP-06,
+ws-grace-hopper,WP-08,Diskussion Handlungsempfehlungen & Grenzen,Task,New,4,Synthese der Ergebnisse und Limitationen,WP-15,
+ws-grace-hopper,WP-09,Endredaktion Layout & Lektorat,Task,New,3,Formale Korrektur und Satz,WP-08,
+ws-grace-hopper,WP-10,Finale Abgabe Bachelorarbeit,Milestone,New,0,Feste Abgabefrist der Bachelorarbeit,WP-16,
+ws-ada-lovelace,WP-11,Antrag eingereicht,Milestone,Closed,0,Antrag am 07.12.2026 eingereicht.,,
+ws-ada-lovelace,WP-12,Genehmigung des Antrags abwarten,Task,Closed,0,Wartewoche vom 08.12.2026 bis 14.12.2026 ohne Arbeitsaufwand.,WP-11,
+ws-grace-hopper,WP-11,Antrag eingereicht,Milestone,Closed,0,Antrag am 07.12.2026 eingereicht.,,
+ws-grace-hopper,WP-12,Genehmigung des Antrags abwarten,Task,Closed,0,Wartewoche vom 08.12.2026 bis 14.12.2026 ohne Arbeitsaufwand.,WP-11,
+ws-ada-lovelace,WP-13,Datenzugang und Quellenlage prüfen,Task,New,2,Verfügbarkeit und Nutzbarkeit der benötigten Quellen und Daten prüfen.,WP-04,
+ws-ada-lovelace,WP-14,Methodik und Erhebungsplan abgestimmt,Milestone,New,0,Forschungsmethode und Vorgehen verbindlich abgestimmt.,WP-05,
+ws-ada-lovelace,WP-15,Datenerhebung und Auswertung abgeschlossen,Milestone,New,0,Empirische Basis und Auswertung liegen für die Diskussion vor.,WP-07,
+ws-ada-lovelace,WP-16,Abgabefassung geprüft,Milestone,New,0,Formale Prüfung und Lektorat der Abgabefassung abgeschlossen.,WP-09,
+ws-grace-hopper,WP-13,Datenzugang und Quellenlage prüfen,Task,New,2,Verfügbarkeit und Nutzbarkeit der benötigten Quellen und Daten prüfen.,WP-04,
+ws-grace-hopper,WP-14,Methodik und Erhebungsplan abgestimmt,Milestone,New,0,Forschungsmethode und Vorgehen verbindlich abgestimmt.,WP-05,
+ws-grace-hopper,WP-15,Datenerhebung und Auswertung abgeschlossen,Milestone,New,0,Empirische Basis und Auswertung liegen für die Diskussion vor.,WP-07,
+ws-grace-hopper,WP-16,Abgabefassung geprüft,Milestone,New,0,Formale Prüfung und Lektorat der Abgabefassung abgeschlossen.,WP-09,

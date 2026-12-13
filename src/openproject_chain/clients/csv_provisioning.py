@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import re
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -12,8 +13,16 @@ import networkx as nx
 from pydantic import BaseModel, Field
 
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
-from openproject_chain.config import DEFAULT_HOURS_PER_WORKDAY
-from openproject_chain.domain.calendar_utils import hours_to_iso8601
+from openproject_chain.config import (
+    DEFAULT_HOURS_PER_WORKDAY,
+    DEFAULT_REMAINING_WORKDAYS,
+    DEFAULT_SCENARIO_CURRENT_DATE,
+)
+from openproject_chain.domain.calendar_utils import (
+    add_workdays,
+    compute_application_date,
+    hours_to_iso8601,
+)
 from openproject_chain.server.database import ServerDatabase
 
 USERS_REQUIRED_COLUMNS: tuple[str, ...] = (
@@ -29,7 +38,10 @@ PROJECTS_REQUIRED_COLUMNS: tuple[str, ...] = (
     "project_name",
     "project_description",
     "member_login",
-    "role",
+    "application_submitted_date",
+)
+WORK_PACKAGES_REQUIRED_COLUMNS: tuple[str, ...] = (
+    "project_identifier",
     "wp_ref",
     "wp_title",
     "wp_type",
@@ -39,6 +51,7 @@ PROJECTS_REQUIRED_COLUMNS: tuple[str, ...] = (
     "depends_on",
     "comment",
 )
+DEFAULT_PROJECT_ROLE = "Project admin"
 _WP_TAG_RE = re.compile(r"^\[([^\]]+)\]\s*")
 
 
@@ -56,7 +69,7 @@ class CsvUserSpec(BaseModel):
 
 
 class CsvWorkPackageSpec(BaseModel):
-    """Parsed work package row from projects.csv."""
+    """Parsed work package row from work_packages.csv."""
 
     wp_ref: str
     wp_title: str
@@ -81,6 +94,7 @@ class CsvProjectSpec(BaseModel):
     project_identifier: str
     project_name: str
     project_description: str = ""
+    application_submitted_date: date | None = None
     members: list[CsvMemberSpec] = Field(default_factory=list)
     work_packages: list[CsvWorkPackageSpec] = Field(default_factory=list)
 
@@ -209,26 +223,21 @@ def parse_users_csv(path: Path) -> tuple[list[CsvUserSpec], list[str]]:
 def parse_projects_csv(
     path: Path,
     *,
+    work_packages_csv: Path | None = None,
     known_user_logins: set[str] | None = None,
     hours_per_workday: float = DEFAULT_HOURS_PER_WORKDAY,
 ) -> tuple[list[CsvProjectSpec], list[str]]:
-    """Parse and validate projects.csv, grouping rows by project_identifier."""
+    """Parse one row per project and attach work packages from a separate CSV."""
     errors: list[str] = []
     if not path.is_file():
         return [], [f"Projekt-CSV nicht gefunden: {path}"]
 
     headers, rows = _read_csv_rows(path)
-    missing = [
-        col
-        for col in PROJECTS_REQUIRED_COLUMNS
-        if col not in headers and not (col == "effort_days" and "effort_hours" in headers)
-    ]
+    missing = [col for col in PROJECTS_REQUIRED_COLUMNS if col not in headers]
     if missing:
         return [], [f"Fehlende Spalten in {path.name}: {', '.join(missing)}"]
 
     grouped: dict[str, CsvProjectSpec] = {}
-    member_seen: dict[str, set[tuple[str, str]]] = {}
-    wp_seen: dict[str, set[str]] = {}
 
     for idx, row in enumerate(rows, start=2):
         ident = row.get("project_identifier", "")
@@ -239,41 +248,67 @@ def parse_projects_csv(
             )
             continue
 
+        if ident in grouped:
+            errors.append(f"{path.name} Zeile {idx}: Doppeltes Projekt '{ident}'.")
+            continue
+        raw_application_date = row.get("application_submitted_date", "").strip()
+        parsed_application_date: date | None = None
+        if raw_application_date:
+            try:
+                parsed_application_date = date.fromisoformat(raw_application_date)
+            except ValueError:
+                errors.append(
+                    f"{path.name} Zeile {idx}: Ungültiges application_submitted_date "
+                    f"'{raw_application_date}' (YYYY-MM-DD)."
+                )
+                continue
+        member_login = row.get("member_login", "")
+        if not member_login:
+            errors.append(f"{path.name} Zeile {idx}: member_login ist Pflichtfeld.")
+        elif known_user_logins is not None and member_login.casefold() not in known_user_logins:
+            errors.append(
+                f"{path.name} Zeile {idx}: member_login '{member_login}' fehlt in users.csv."
+            )
+        grouped[ident] = CsvProjectSpec(
+            project_identifier=ident,
+            project_name=pname,
+            project_description=row.get("project_description", ""),
+            application_submitted_date=parsed_application_date,
+            members=[CsvMemberSpec(member_login=member_login, role=DEFAULT_PROJECT_ROLE)]
+            if member_login else [],
+        )
+
+    if work_packages_csv is None:
+        work_packages_csv = path.with_name(path.name.replace("projects", "work_packages", 1))
+    if not work_packages_csv.is_file():
+        errors.append(f"Arbeitspaket-CSV nicht gefunden: {work_packages_csv}")
+        return list(grouped.values()), errors
+    wp_headers, wp_rows = _read_csv_rows(work_packages_csv)
+    wp_missing = [
+        col for col in WORK_PACKAGES_REQUIRED_COLUMNS
+        if col not in wp_headers and not (col == "effort_days" and "effort_hours" in wp_headers)
+    ]
+    if wp_missing:
+        errors.append(f"Fehlende Spalten in {work_packages_csv.name}: {', '.join(wp_missing)}")
+        return list(grouped.values()), errors
+    wp_seen: dict[str, set[str]] = {ident: set() for ident in grouped}
+    for idx, row in enumerate(wp_rows, start=2):
+        ident = row.get("project_identifier", "")
         proj = grouped.get(ident)
         if proj is None:
-            proj = CsvProjectSpec(
-                project_identifier=ident,
-                project_name=pname,
-                project_description=row.get("project_description", ""),
-            )
-            grouped[ident] = proj
-            member_seen[ident] = set()
-            wp_seen[ident] = set()
-
-        member_login = row.get("member_login", "")
-        role = row.get("role", "") or "Member"
-        if member_login:
-            if known_user_logins is not None and member_login.casefold() not in known_user_logins:
-                errors.append(
-                    f"{path.name} Zeile {idx}: member_login '{member_login}' fehlt in users.csv."
-                )
-            key = (member_login.casefold(), role.casefold())
-            if key not in member_seen[ident]:
-                member_seen[ident].add(key)
-                proj.members.append(CsvMemberSpec(member_login=member_login, role=role))
-
+            errors.append(f"{work_packages_csv.name} Zeile {idx}: Unbekanntes Projekt '{ident}'.")
+            continue
         wp_ref = row.get("wp_ref", "")
         wp_title = row.get("wp_title", "")
-        if not wp_ref and not wp_title:
-            continue
         if not wp_ref or not wp_title:
             errors.append(
-                f"{path.name} Zeile {idx}: wp_ref und wp_title müssen gemeinsam gesetzt sein."
+                f"{work_packages_csv.name} Zeile {idx}: wp_ref und wp_title sind Pflichtfelder."
             )
             continue
         if wp_ref in wp_seen[ident]:
             errors.append(
-                f"{path.name} Zeile {idx}: Doppelte wp_ref '{wp_ref}' in Projekt '{ident}'."
+                f"{work_packages_csv.name} Zeile {idx}: Doppelte wp_ref '{wp_ref}' "
+                f"in Projekt '{ident}'."
             )
             continue
         wp_seen[ident].add(wp_ref)
@@ -341,6 +376,24 @@ def _wp_subject(wp: CsvWorkPackageSpec) -> str:
     return wp.wp_title
 
 
+def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str, str]:
+    """Set dates for the fixed application timeline and canonical milestones."""
+    if wp.wp_ref == "WP-11" and wp.wp_type == "Milestone":
+        return {"date": application_date.isoformat()}
+    if wp.wp_ref == "WP-12" and wp.wp_type == "Task":
+        return {
+            "startDate": add_workdays(application_date, 1).isoformat(),
+            "dueDate": add_workdays(application_date, 5).isoformat(),
+        }
+    if wp.wp_ref == "WP-10" and wp.wp_type == "Milestone":
+        return {"date": (application_date + timedelta(days=63)).isoformat()}
+    milestone_offsets = {"WP-14": 11, "WP-15": 24, "WP-16": 32}
+    if wp.wp_type == "Milestone" and wp.wp_ref in milestone_offsets:
+        scenario_date = add_workdays(application_date, 6)
+        return {"date": add_workdays(scenario_date, milestone_offsets[wp.wp_ref]).isoformat()}
+    return {}
+
+
 def _extract_wp_ref(subject: str) -> str | None:
     match = _WP_TAG_RE.match(subject.strip())
     return match.group(1) if match else None
@@ -397,6 +450,7 @@ def _plan_dry_run(
     *,
     sync_server_db: bool,
     report: ProvisioningReport,
+    default_application_date: date,
 ) -> ProvisioningReport:
     users_by_login = {u.login.casefold(): u for u in users}
     for u in users:
@@ -422,12 +476,26 @@ def _plan_dry_run(
                         f"Projekt={proj.project_identifier}",
                     )
         for wp in proj.work_packages:
+            detail = _wp_subject(wp)
+            if wp.wp_ref == "WP-10" and wp.wp_type == "Milestone":
+                deadline = (
+                    proj.application_submitted_date or default_application_date
+                ) + timedelta(days=63)
+                detail = f"{detail} (Abgabe: {deadline.isoformat()})"
+            elif wp.wp_ref == "WP-11" and wp.wp_type == "Milestone":
+                application_date = proj.application_submitted_date or default_application_date
+                detail = f"{detail} (Einreichung: {application_date.isoformat()})"
+            elif wp.wp_ref == "WP-12" and wp.wp_type == "Task":
+                application_date = proj.application_submitted_date or default_application_date
+                wait_start = add_workdays(application_date, 1)
+                wait_end = add_workdays(application_date, 5)
+                detail = f"{detail} ({wait_start.isoformat()} bis {wait_end.isoformat()})"
             _add_action(
                 report,
                 "work_package",
                 f"{proj.project_identifier}/{wp.wp_ref}",
                 "planned",
-                _wp_subject(wp),
+                detail,
             )
             for dep in wp.depends_on:
                 _add_action(
@@ -452,14 +520,20 @@ def provision_from_csv(
     *,
     users_csv: Path | None,
     projects_csv: Path | None,
+    work_packages_csv: Path | None = None,
     rest_client: OpenProjectRESTClient | None = None,
     dry_run: bool = False,
     sync_server_db: bool = False,
     server_db: ServerDatabase | None = None,
     hours_per_workday: float = DEFAULT_HOURS_PER_WORKDAY,
+    scenario_current_date: date = DEFAULT_SCENARIO_CURRENT_DATE,
+    remaining_workdays: int = DEFAULT_REMAINING_WORKDAYS,
 ) -> ProvisioningReport:
     """Validate and idempotently provision OpenProject users, projects, memberships, and WPs."""
     report = ProvisioningReport(dry_run=dry_run)
+    if remaining_workdays < 1:
+        raise ValueError("remaining_workdays must be >= 1.")
+    default_application_date = compute_application_date(scenario_current_date)
     users: list[CsvUserSpec] = []
     projects: list[CsvProjectSpec] = []
 
@@ -471,10 +545,20 @@ def provision_from_csv(
     if projects_csv is not None:
         projects, p_errors = parse_projects_csv(
             projects_csv,
+            work_packages_csv=work_packages_csv,
             known_user_logins=known_logins,
             hours_per_workday=hours_per_workday,
         )
         report.validation_errors.extend(p_errors)
+        for proj in projects:
+            if (
+                proj.application_submitted_date is not None
+                and proj.application_submitted_date != default_application_date
+            ):
+                report.validation_errors.append(
+                    f"Projekt '{proj.project_identifier}': application_submitted_date muss "
+                    f"zum globalen Szenariodatum passen ({default_application_date.isoformat()})."
+                )
 
     if sync_server_db and users_csv is None:
         report.validation_errors.append(
@@ -485,7 +569,13 @@ def provision_from_csv(
         return report
 
     if dry_run:
-        return _plan_dry_run(users, projects, sync_server_db=sync_server_db, report=report)
+        return _plan_dry_run(
+            users,
+            projects,
+            sync_server_db=sync_server_db,
+            report=report,
+            default_application_date=default_application_date,
+        )
 
     if rest_client is None:
         raise ValueError("rest_client is required when dry_run=False.")
@@ -540,6 +630,7 @@ def provision_from_csv(
     }
 
     for proj in projects:
+        application_date = proj.application_submitted_date or default_application_date
         existing_p = existing_projects.get(proj.project_identifier)
         if existing_p is not None:
             proj_id = int(existing_p["id"])
@@ -632,7 +723,38 @@ def provision_from_csv(
             if wp.wp_ref in wp_id_by_ref or subject in wp_id_by_subject:
                 wp_id = wp_id_by_ref.get(wp.wp_ref) or wp_id_by_subject[subject]
                 wp_id_by_ref[wp.wp_ref] = wp_id
-                _add_action(report, "work_package", wp_key, "skipped", f"Existiert (ID {wp_id})")
+                schedule_fields = _schedule_fields(wp, application_date)
+                if schedule_fields:
+                    try:
+                        current_wp = rest_client.get_work_package(wp_id)
+                        if all(
+                            current_wp.get(key) == value for key, value in schedule_fields.items()
+                        ):
+                            _add_action(
+                                report, "work_package", wp_key, "skipped", "Termine vorhanden"
+                            )
+                        else:
+                            lock_version = current_wp.get("lockVersion")
+                            if not isinstance(lock_version, int):
+                                raise ValueError(f"WP {wp_id}: lockVersion fehlt")
+                            rest_client.update_work_package(
+                                wp_id,
+                                {"lockVersion": lock_version, **schedule_fields},
+                                project_id=proj_id,
+                            )
+                            _add_action(
+                                report,
+                                "work_package",
+                                wp_key,
+                                "updated",
+                                f"Termine {schedule_fields}",
+                            )
+                    except Exception as exc:
+                        _add_action(report, "work_package", wp_key, "failed", str(exc))
+                else:
+                    _add_action(
+                        report, "work_package", wp_key, "skipped", f"Existiert (ID {wp_id})"
+                    )
                 continue
 
             type_href = types_by_name.get(wp.wp_type.casefold())
@@ -648,6 +770,7 @@ def provision_from_csv(
             }
             if wp.effort_days > 0:
                 payload["estimatedTime"] = hours_to_iso8601(wp.effort_days * hours_per_workday)
+            payload.update(_schedule_fields(wp, application_date))
             if links:
                 payload["_links"] = links
 

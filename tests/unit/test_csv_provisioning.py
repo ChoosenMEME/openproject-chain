@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -156,9 +157,32 @@ class _FakeOpenProjectServer:
             pid = int(path.split("/")[4])
             body = json.loads(request.content)
             wp_id = self._alloc_id()
-            wp = {"id": wp_id, "subject": body["subject"]}
+            wp = {"id": wp_id, "lockVersion": 0, **body}
             self.work_packages.setdefault(pid, []).append(wp)
             return httpx.Response(201, json=wp)
+
+        if path.startswith("/api/v3/work_packages/") and path.rsplit("/", 1)[-1].isdigit():
+            wp_id = int(path.rsplit("/", 1)[-1])
+            wp = next(
+                (
+                    item
+                    for items in self.work_packages.values()
+                    for item in items
+                    if item["id"] == wp_id
+                ),
+                None,
+            )
+            if wp is None:
+                return httpx.Response(404)
+            if method == "GET":
+                return httpx.Response(200, json=wp)
+            if method == "PATCH":
+                body = json.loads(request.content)
+                if body.pop("lockVersion") != wp["lockVersion"]:
+                    return httpx.Response(409)
+                wp.update(body)
+                wp["lockVersion"] += 1
+                return httpx.Response(200, json=wp)
 
         if (
             method == "POST"
@@ -210,7 +234,9 @@ def test_example_csvs_dry_run_validates_cleanly() -> None:
     )
     assert not p_errs
     assert len(projects) == 2
-    assert len(projects[0].work_packages) == 10
+    assert len(projects[0].work_packages) == 16
+    assert projects[0].application_submitted_date is not None
+    assert projects[0].application_submitted_date.isoformat() == "2026-12-07"
 
     report = provision_from_csv(
         users_csv=users_csv,
@@ -221,6 +247,21 @@ def test_example_csvs_dry_run_validates_cleanly() -> None:
     assert report.ok
     assert report.validation_errors == []
     assert any(a.entity_type == "server_db" and a.status == "planned" for a in report.actions)
+    assert any(
+        a.entity_type == "work_package"
+        and a.identifier.endswith("/WP-10")
+        and "2027-02-08" in a.detail
+        for a in report.actions
+    )
+
+    mismatched_date = provision_from_csv(
+        users_csv=users_csv,
+        projects_csv=projects_csv,
+        dry_run=True,
+        scenario_current_date=date(2026, 12, 16),
+    )
+    assert not mismatched_date.ok
+    assert any("globalen Szenariodatum" in error for error in mismatched_date.validation_errors)
 
 
 def test_csv_validation_catches_missing_refs_and_cycles(tmp_path: Path) -> None:
@@ -232,9 +273,14 @@ def test_csv_validation_catches_missing_refs_and_cycles(tmp_path: Path) -> None:
     )
     projects_csv = tmp_path / "projects.csv"
     projects_csv.write_text(
-        "project_identifier,project_name,project_description,member_login,role,wp_ref,wp_title,wp_type,wp_status,effort_days,wp_description,depends_on,comment\n"
-        "p1,Proj 1,Desc,unknown.user,Member,WP-01,Task 1,Task,New,2,,WP-02,\n"
-        "p1,Proj 1,Desc,unknown.user,Member,WP-02,Task 2,Task,New,2,,WP-01,\n",
+        "project_identifier,project_name,project_description,member_login,application_submitted_date\n"
+        "p1,Proj 1,Desc,unknown.user,2026-12-07\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "work_packages.csv").write_text(
+        "project_identifier,wp_ref,wp_title,wp_type,wp_status,effort_days,wp_description,depends_on,comment\n"
+        "p1,WP-01,Task 1,Task,New,2,,WP-02,\n"
+        "p1,WP-02,Task 2,Task,New,2,,WP-01,\n",
         encoding="utf-8",
     )
 
@@ -267,6 +313,15 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         assert first.ok
         assert first.created_count > 0
         assert first.synced_participants == 2
+        for work_packages in fake.work_packages.values():
+            by_ref = {
+                wp["subject"].split("]", 1)[0].lstrip("["): wp for wp in work_packages
+            }
+            assert by_ref["WP-11"]["date"] == "2026-12-07"
+            assert by_ref["WP-12"]["startDate"] == "2026-12-08"
+            assert by_ref["WP-12"]["dueDate"] == "2026-12-14"
+            assert by_ref["WP-10"]["date"] == "2027-02-08"
+            assert all(by_ref[ref]["date"] for ref in ("WP-14", "WP-15", "WP-16"))
 
         # Activate a session for Ada to verify 2nd sync preserves active session
         ada = server_db.get_participant_by_display_name("Ada Lovelace")
@@ -286,6 +341,23 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
         assert second.created_count == 0
         assert second.skipped_count > 0
         assert second.updated_count == 2
+
+        ada_project = next(p for p in fake.projects if p["identifier"] == "ws-ada-lovelace")
+        ada_milestone = next(
+            wp
+            for wp in fake.work_packages[ada_project["id"]]
+            if wp["subject"].startswith("[WP-10]")
+        )
+        ada_milestone["date"] = "2027-01-01"
+        third = provision_from_csv(
+            users_csv=users_csv,
+            projects_csv=projects_csv,
+            rest_client=client,
+            server_db=server_db,
+        )
+        assert third.ok
+        assert third.updated_count == 1
+        assert ada_milestone["date"] == "2027-02-08"
 
         ada_after = server_db.get_participant_by_display_name("Ada Lovelace")
         assert ada_after is not None

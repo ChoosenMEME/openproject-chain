@@ -51,7 +51,7 @@ Aufgebaut mit `.ds-shell`, `.ds-sidebar`, `.ds-header` und `.ds-content`, gesch�
 
 * **Aufgaben-Freischaltung (Progressive Unlock):** Einzelschalter für `1A`, `1B`, `2A`, `2B`, `2C` mit sofortigem SSE-Push an alle Clients.
 * **Manuelle Teilnehmerverwaltung:** Formular zum Anlegen (`display_name`, `openproject_project_id`, optional Identifier/Name), `.ds-table` aller Teilnehmer + Session-Status (`Aktiv` / `Offen`), Dialog *Bearbeiten*, Button *Session zurücksetzen* (für Gerätewechsel) sowie Löschen (mit `.ds-dialog`-Bestätigung).
-* **CSV-Provisionierung (`scripts/provision_from_csv.py` / `openproject-chain provision-csv`):** Idempotente Anlage von OpenProject-Benutzern (`users.csv`), Projekten, Mitgliedschaften und Arbeitspaketen (`projects.csv`) inkl. `--dry-run` und optionalem `--sync-server-db`.
+* **CSV-Provisionierung (`scripts/provision_from_csv.py` / `openproject-chain provision-csv`):** Idempotente Anlage von OpenProject-Benutzern (`users.csv`), Projekten mit je einer Zeile (`projects.csv`), Mitgliedschaften mit zentraler Rolle `Project admin` und Arbeitspaketen (`work_packages.csv`) inkl. `--dry-run` und optionalem `--sync-server-db`.
 * **OpenProject-Szenario-Steuerung:** Ein-Klick-Aktionen für `Seed Stage 1`, `Seed Stage 2` und `Reset` (einzeln oder für alle Projekte).
 * **Live-Fortschrittsmatrix:** Echtzeit-`.ds-table` *Teilnehmer × Aufgabenstufe* mit `.ds-status`-Badges (`Gesperrt`, `Bereit`, `progress` für *Läuft*, `danger` für *Validierungsfehler*, `warning` für *Wartet auf HITL*, `success` für *Abgeschlossen*).
 * **Plenums-Vergleichsansicht:** Aggregierte Übersicht der gewählten Forschungsmethoden, Aufwände und Puffer aus 2B/2C (tabellarische Ziffern via `.ds-metric`).
@@ -116,8 +116,8 @@ INSTRUCTOR_USERNAME=instructor
 INSTRUCTOR_PASSWORD_HASH=replace_with_password_hash
 SESSION_SECRET_KEY=replace_with_random_secret_key
 
-# Optionales Szenario-Startdatum (Code-Default: 2026-11-02)
-# SCENARIO_CURRENT_DATE=2026-11-02
+# Optionales aktuelles Szenariodatum (Code-Default: 2026-12-15)
+# SCENARIO_CURRENT_DATE=2026-12-15
 ```
 
 **Teilnehmer-Client (`.env.client.example`) – bewusst minimal:**
@@ -141,23 +141,29 @@ LLM_STRUCTURED_OUTPUT_METHOD=json_schema
 ## 4. Gemeinsames Anwendungsszenario & Seed-Daten
 
 * **Thema:** *„Potenziale und Grenzen des Einsatzes künstlicher Intelligenz zur Prozessoptimierung in der öffentlichen Verwaltung“*
-* **Zeitmodell:** 9 Wochen = 45 AT (Mo–Fr). Wochen 1–3 (15 AT) sind `Closed` (unveränderlich). Verbleibend: **exakt 30 AT** ab `SCENARIO_CURRENT_DATE`. Feste Abgabefrist `DEADLINE_DATE = add_workdays(SCENARIO_CURRENT_DATE, 29)`.
+* **Zeitmodell:** `SCENARIO_CURRENT_DATE` ist der 15.12.2026. `WP-01` bis `WP-03` umfassen 15 AT abgeschlossene Vorarbeit ab 24.11.2026. Der Antrag wird am 07.12.2026 eingereicht (`WP-11`, Meilenstein); die Genehmigungswoche vom 08.12. bis 14.12.2026 (`WP-12`) läuft parallel zur Arbeit an `WP-03` und hat 0 AT Arbeitsaufwand. Die feste Abgabefrist ist **63 Kalendertage nach Antragseinreichung**, also der 08.02.2027 (`WP-10`). Ab 15.12. gibt es bis dahin 40 Wochentage; das **Planungsbudget** für offene Arbeitspakete bleibt auf 30 AT begrenzt.
 * **Kapazitätsregel (Einzelbearbeiter):** Kritischer Pfad `<= 30,0 AT` **und** Summe aller offenen Aufwände `<= 30,0 AT (240h)`.
 
-### Initialer Projektplan (10 Arbeitspakete)
+### Initialer Projektplan (16 Arbeitspakete)
 
 | Ref | Titel | Typ | Status | Aufwand | Abhängig von | Zeitraum |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `WP-01` | Themenfindung & Grobkonzept | Task | `Closed` | 5 AT / 40h | – | AT 1–5 |
 | `WP-02` | Vorläufige Literaturrecherche | Task | `Closed` | 5 AT / 40h | `WP-01` | AT 6–10 |
-| `WP-03` | Exposé erstellen & einreichen | Task | `Closed` | 5 AT / 40h | `WP-02` | AT 11–15 |
-| `WP-04` | Vertiefte Literaturanalyse & Theorie | Task | `In progress` | 5 AT / 40h | `WP-03` | AT 16–20 |
-| `WP-05` | Entwicklung Interviewleitfaden | Task | `New` | 4 AT / 32h | `WP-04` | AT 21–24 |
-| `WP-06` | Durchführung Experteninterviews (5 Behörden) | Task | `New` | 6 AT / 48h | `WP-05` | AT 25–30 |
-| `WP-07` | Transkription & Qualitative Inhaltsanalyse | Task | `New` | 6 AT / 48h | `WP-06` | AT 31–36 |
-| `WP-08` | Diskussion, Handlungsempfehlungen & Grenzen | Task | `New` | 4 AT / 32h | `WP-07` | AT 37–40 |
-| `WP-09` | Endredaktion, Layout & Lektorat | Task | `New` | 3 AT / 24h | `WP-08` | AT 41–43 |
-| `WP-10` | Finale Abgabe Bachelorarbeit | Milestone | `New` | 0 AT / 0h | `WP-09` | AT 45 (Puffer: 2 AT) |
+| `WP-11` | Antrag eingereicht | Milestone | `Closed` | 0 AT / 0h | – | 07.12.2026 |
+| `WP-12` | Genehmigung des Antrags abwarten | Task | `Closed` | 0 AT / 0h | `WP-11` | 08.–14.12.2026 |
+| `WP-03` | Exposé und Forschungsfrage finalisieren | Task | `Closed` | 5 AT / 40h | `WP-02` | AT 11–15, parallel zur Wartewoche |
+| `WP-04` | Vertiefte Literaturanalyse & Theorie | Task | `In progress` | 5 AT / 40h | `WP-03`, `WP-12` | AT 16–20 |
+| `WP-13` | Datenzugang und Quellenlage prüfen | Task | `New` | 2 AT / 16h | `WP-04` | AT 21–22 |
+| `WP-05` | Entwicklung Interviewleitfaden | Task | `New` | 4 AT / 32h | `WP-13` | AT 23–26 |
+| `WP-14` | Methodik und Erhebungsplan abgestimmt | Milestone | `New` | 0 AT / 0h | `WP-05` | nach Methodikplanung |
+| `WP-06` | Durchführung Experteninterviews (5 Behörden) | Task | `New` | 6 AT / 48h | `WP-14` | nach Methodenfreigabe |
+| `WP-07` | Transkription & Qualitative Inhaltsanalyse | Task | `New` | 6 AT / 48h | `WP-06` | nach Interviews |
+| `WP-15` | Datenerhebung und Auswertung abgeschlossen | Milestone | `New` | 0 AT / 0h | `WP-07` | nach Auswertung |
+| `WP-08` | Diskussion, Handlungsempfehlungen & Grenzen | Task | `New` | 4 AT / 32h | `WP-15` | nach Auswertung |
+| `WP-09` | Endredaktion, Layout & Lektorat | Task | `New` | 3 AT / 24h | `WP-08` | vor Abgabe |
+| `WP-16` | Abgabefassung geprüft | Milestone | `New` | 0 AT / 0h | `WP-09` | vor Abgabe |
+| `WP-10` | Finale Abgabe Bachelorarbeit | Milestone | `New` | 0 AT / 0h | `WP-16` | 08.02.2027 |
 
 **Betreuerkommentare (`--stage 1`):**
 1. **`WP-03` (`Closed`):** *„Die Forschungsfrage ist im Exposé noch zu breit formuliert. Bitte grenzen Sie die Frage auf kommunale Verwaltungsverfahren ein und dokumentieren Sie die finale Fassung vor Beginn der Empirie.“*
@@ -168,7 +174,7 @@ LLM_STRUCTURED_OUTPUT_METHOD=json_schema
 Nicht jedes Arbeitspaket benötigt einen Kommentar. Weitere Kommentare pro Person sind zulässig.
 
 **Eskalationskommentar (`--stage 2`, an `WP-06`):**
-* *„Wichtige Rückmeldung: Alle fünf zugesagten Interviewpartner aus den kommunalen Behörden haben aufgrund einer internen Haushaltssperre und Personalengpässen abgesagt. Innerhalb der verbleibenden 6 Wochen (30 Arbeitstage) stehen keine neuen Interviewpartner mehr zur Verfügung. Die qualitative Interviewstudie ist damit nicht durchführbar. Die Abgabefrist bleibt unverändert. Bitte stellen Sie die Arbeit auf eine tragfähige alternative Forschungsmethode um und passen Sie Forschungsfrage sowie den gesamten verbleibenden Projektplan an.“*
+* *„Wichtige Rückmeldung: Alle fünf zugesagten Interviewpartner aus den kommunalen Behörden haben aufgrund einer internen Haushaltssperre und Personalengpässen abgesagt. Bis zur Abgabefrist stehen keine neuen Interviewpartner mehr zur Verfügung. Die qualitative Interviewstudie ist damit nicht durchführbar. Die Abgabefrist bleibt unverändert. Bitte stellen Sie die Arbeit auf eine tragfähige alternative Forschungsmethode um und passen Sie Forschungsfrage sowie den gesamten verbleibenden Projektplan an.“*
 
 ---
 
@@ -317,7 +323,7 @@ Arbeite die folgenden Meilensteine **strikt sequenziell** ab. Führe nach jedem 
 3. **Designsystem & Barrierefreiheit (`DESIGN.md`):** Beide Webinterfaces nutzen zentral `design.css` (Sand & Burgundy, Light Mode Default + persistenter Dark Mode), keine Inline-Hexfarben oder Fremd-Frameworks, keine Emojis als Funktionssymbole; geprüft für Desktop (1440 px), Tablet (768 px), Mobil (390/320 px), Tastaturbedienung, Dialog-Fokus und WCAG 2.2 AA Kontraste.
 4. **Client-Server & Login:** Client startet mit minimaler `.env.client` (ohne Docker oder mit Docker), meldet sich mit vorab angelegtem Anzeigenamen an `https://dswvi.dynv6.net` an, nutzt ausschließlich den eigenen persönlichen OpenProject-API-Key und persistiert die Session lokal in `DATA_DIR/client_session.json`.
 5. **Progressive Unlock (SSE):** Freischalten einer Aufgabe im Instructor-UI entsperrt diese binnen 1 Sekunde im Client-UI; Offline-Fallback greift bei Server-Ausfall.
-6. **OpenProject-18-MCP & Seeding:** `Stage 1` und `Stage 2` erzeugen reproduzierbar 10 Arbeitspakete, Relationen und Kommentare; Schreibzugriffe außerhalb der eigenen `project_id` werfen `PermissionError`.
+6. **OpenProject-18-MCP & Seeding:** `Stage 1` erzeugt reproduzierbar 16 Arbeitspakete, Relationen und Kommentare; `Stage 2` ergänzt den Eskalationskommentar. Schreibzugriffe außerhalb der eigenen `project_id` werfen `PermissionError`.
 7. **Aufgabe 1A & 1B:** 1A nutzt MCP autonom ohne LangChain; 1B nutzt programmatisches MCP + LCEL + Pydantic + fachliche Validierung (`CREATE`, `UPDATE`, `IGNORE`, Warnung bei `WP-03`). Die Vorschläge richten sich nach den tatsächlich vorhandenen Kommentaren.
 8. **Aufgabe 2A:** 7-stufige lineare Kette erkennt reale Zeit-/Kapazitäts- oder Zyklusfehler ohne künstliches Scheitern und bricht kontrolliert ab.
 9. **Aufgabe 2B:** LangGraph überarbeitet invalide Pläne gezielt, eskaliert nach `max_revisions`, holt HITL-Freigabe im Browser ein und schreibt via MCP nach OpenProject.

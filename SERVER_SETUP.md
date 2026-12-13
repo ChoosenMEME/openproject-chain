@@ -35,8 +35,8 @@ INSTRUCTOR_USERNAME=instructor
 INSTRUCTOR_PASSWORD_HASH=replace_with_password_hash
 SESSION_SECRET_KEY=replace_with_random_secret_key
 
-# Optionales Szenario-Startdatum (Code-Default: 2026-11-02)
-# SCENARIO_CURRENT_DATE=2026-11-02
+# Optionales aktuelles Szenariodatum (Code-Default: 2026-12-15)
+# SCENARIO_CURRENT_DATE=2026-12-15
 ```
 
 ### Weg A: Mit Docker (`docker/docker-compose.server.image.yml`)
@@ -115,7 +115,7 @@ Das idempotente Provisionierungs-Skript `scripts/provision_from_csv.py` (auch al
 
 ### Spaltenschema `projects.csv` (Beispiel: `scripts/examples/projects.example.csv`)
 
-Zeilen mit demselben `project_identifier` werden automatisch demselben OpenProject-Projekt zugeordnet.
+Jedes Projekt steht genau einmal in dieser Datei. Die Arbeitspakete liegen separat in `work_packages.csv` und werden über `project_identifier` zugeordnet. Die Mitgliedsrolle ist für alle Teilnehmer zentral auf `Project admin` festgelegt.
 
 | Spalte | Pflicht | Beschreibung |
 |---|---|---|
@@ -123,8 +123,14 @@ Zeilen mit demselben `project_identifier` werden automatisch demselben OpenProje
 | `project_name` | Ja | Anzeigename des Projekts |
 | `project_description` | Ja | Projektbeschreibung (kann leer sein) |
 | `member_login` | Ja | `login` aus `users.csv` für die Projektmitgliedschaft |
-| `role` | Ja | OpenProject-Rollenname, z. B. `Project admin` oder `Member` |
-| `wp_ref` | Ja* | Referenz-ID wie `WP-01`..`WP-10` (*leer, falls Zeile nur Mitgliedschaft anlegt) |
+| `application_submitted_date` | Ja | Datum der Antragseinreichung (`YYYY-MM-DD`), im Workshop `2026-12-07`; die Abgabe liegt 63 Kalendertage später. Das Datum muss zum globalen `SCENARIO_CURRENT_DATE` passen. |
+
+### Spaltenschema `work_packages.csv` (Beispiel: `scripts/examples/work_packages.example.csv`)
+
+| Spalte | Pflicht | Beschreibung |
+|---|---|---|
+| `project_identifier` | Ja | Verweis auf genau ein Projekt aus `projects.csv` |
+| `wp_ref` | Ja | Eindeutige Referenz-ID innerhalb des Projekts, z. B. `WP-01` |
 | `wp_title` | Ja* | Titel des Arbeitspakets |
 | `wp_type` | Ja | `Task` oder `Milestone` |
 | `wp_status` | Ja | Statusname in OpenProject (`Closed`, `In progress`, `New`) |
@@ -133,6 +139,8 @@ Zeilen mit demselben `project_identifier` werden automatisch demselben OpenProje
 | `depends_on` | Ja | Vorgänger-Ref(s), z. B. `WP-01` oder `WP-01;WP-02` (leer falls ohne Vorgänger) |
 | `comment` | Ja | Optionaler initialer Betreuerkommentar (kann leer sein; mehrere kommentierte AP pro Person sind möglich) |
 
+Im Workshop ist `WP-11` der abgeschlossene Meilenstein **„Antrag eingereicht“** am 07.12.2026. `WP-12` bildet die Genehmigungswoche vom 08.12. bis 14.12.2026 ohne Arbeitsaufwand ab. `WP-13` prüft Datenzugang und Quellenlage; `WP-14` bis `WP-16` sind Kontrollmeilensteine für Methodik, Auswertung und Abgabefassung. Die CSV-Provisionierung setzt den Abgabemeilenstein `WP-10` auf den **08.02.2027** und ergänzt fehlende Termine bei bereits vorhandenen `WP-10` bis `WP-12` beim erneuten Lauf.
+
 ### Beispiel-Aufrufe
 
 ```bash
@@ -140,12 +148,14 @@ Zeilen mit demselben `project_identifier` werden automatisch demselben OpenProje
 python scripts/provision_from_csv.py \
   --users-csv scripts/examples/users.example.csv \
   --projects-csv scripts/examples/projects.example.csv \
+  --work-packages-csv scripts/examples/work_packages.example.csv \
   --dry-run --sync-server-db
 
 # 2. Live-Provisionierung + automatische Übernahme in server.sqlite:
 openproject-chain provision-csv \
   --users-csv scripts/examples/users.example.csv \
   --projects-csv scripts/examples/projects.example.csv \
+  --work-packages-csv scripts/examples/work_packages.example.csv \
   --sync-server-db
 ```
 
@@ -194,7 +204,7 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 - **OpenProject liefert `401` / `403` beim Seeding oder CSV-Provisioning:**
   Prüfen Sie, ob `OPENPROJECT_API_KEY` in `.env.server` einem Benutzer mit **Admin-Rechten** gehört (für User- und Projektanlage erforderlich).
 - **Fehlermeldung „Rolle '...' unbekannt“ in CSV-Provisionierung:**
-  Die Spalte `role` in `projects.csv` muss exakt einem in OpenProject unter *Administration → Rollen und Rechte* existierenden Rollennamen entsprechen (z. B. `Member` oder `Project admin` bzw. deutsche Bezeichnungen, falls lokalisiert).
+  Die zentral festgelegte Rolle `Project admin` muss in OpenProject unter *Administration → Rollen und Rechte* vorhanden sein.
 - **OpenProject 18 MCP-Endpunkt antwortet nicht:**
   Prüfen Sie `OPENPROJECT_BASE_URL` (ohne nachgestellten Slash oder Pfad) und ob das MCP-Feature in OpenProject 18 unter `/mcp` aktiv ist.
 - **Live-Freischaltung kommt im Client verzögert oder bricht ab:**

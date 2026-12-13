@@ -1,21 +1,3 @@
-project_identifier,project_name,project_description,member_login,role,wp_ref,wp_title,wp_type,wp_status,effort_days,wp_description,depends_on,comment
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-01,Themenfindung & Grobkonzept,Task,Closed,5,Erstes Themenkonzept abgestimmt,,
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-02,Vorläufige Literaturrecherche,Task,Closed,5,Erste Literaturbasis zu KI-Agenten,WP-01,
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-03,Exposé erstellen & einreichen,Task,Closed,5,Exposé vom Betreuer angenommen,WP-02,Gutes Exposé! Fokus auf KI-Governance in öffentlichen Verwaltungen beibehalten.
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-04,Vertiefte Literaturanalyse & Theorie,Task,In progress,5,Theoretischer Rahmen und Begriffsabgrenzung,WP-03,Bitte den EU AI Act (Verordnung 2024/1689) unbedingt noch mit aufnehmen.
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-05,Entwicklung Interviewleitfaden,Task,New,4,Leitfaden für qualitative Experteninterviews,WP-04,Vor dem Start bitte noch Datenschutz-Checkliste (DSGVO) abklären.
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-06,Durchführung Experteninterviews (5 Behörden),Task,New,6,Fünf halbstrukturierte Experteninterviews,WP-05,
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-07,Transkription & Qualitative Inhaltsanalyse,Task,New,6,Transkription und Codierung nach Mayring,WP-06,Hinweis: Transkription dauert erfahrungsgemäß länger (mind. 12–16 AT statt 6 AT).
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-08,Diskussion Handlungsempfehlungen & Grenzen,Task,New,4,Synthese der Ergebnisse und Limitationen,WP-07,
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-09,Endredaktion Layout & Lektorat,Task,New,3,Formale Korrektur und Satz,WP-08,
-ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,Project admin,WP-10,Finale Abgabe Bachelorarbeit,Milestone,New,0,Feste Abgabefrist der Bachelorarbeit,WP-09,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-01,Themenfindung & Grobkonzept,Task,Closed,5,Erstes Themenkonzept abgestimmt,,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-02,Vorläufige Literaturrecherche,Task,Closed,5,Erste Literaturbasis zu KI-Agenten,WP-01,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-03,Exposé erstellen & einreichen,Task,Closed,5,Exposé vom Betreuer angenommen,WP-02,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-04,Vertiefte Literaturanalyse & Theorie,Task,In progress,5,Theoretischer Rahmen und Begriffsabgrenzung,WP-03,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-05,Entwicklung Interviewleitfaden,Task,New,4,Leitfaden für qualitative Experteninterviews,WP-04,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-06,Durchführung Experteninterviews (5 Behörden),Task,New,6,Fünf halbstrukturierte Experteninterviews,WP-05,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-07,Transkription & Qualitative Inhaltsanalyse,Task,New,6,Transkription und Codierung nach Mayring,WP-06,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-08,Diskussion Handlungsempfehlungen & Grenzen,Task,New,4,Synthese der Ergebnisse und Limitationen,WP-07,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-09,Endredaktion Layout & Lektorat,Task,New,3,Formale Korrektur und Satz,WP-08,
-ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,Project admin,WP-10,Finale Abgabe Bachelorarbeit,Milestone,New,0,Feste Abgabefrist der Bachelorarbeit,WP-09,
+project_identifier,project_name,project_description,member_login,application_submitted_date
+ws-ada-lovelace,Bachelorarbeit: Ada Lovelace,Workshop-Projekt Bachelorarbeit,ada.lovelace,2026-12-07
+ws-grace-hopper,Bachelorarbeit: Grace Hopper,Workshop-Projekt Bachelorarbeit,grace.hopper,2026-12-07

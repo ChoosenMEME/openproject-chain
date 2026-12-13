@@ -51,6 +51,7 @@ def execute_csv_provisioning(
     *,
     users_csv: Path | None,
     projects_csv: Path | None,
+    work_packages_csv: Path | None = None,
     dry_run: bool = False,
     sync_server_db: bool = False,
     auth_scheme: AuthScheme = "bearer",
@@ -67,10 +68,13 @@ def execute_csv_provisioning(
         report = provision_from_csv(
             users_csv=users_csv,
             projects_csv=projects_csv,
+            work_packages_csv=work_packages_csv,
             dry_run=True,
             sync_server_db=sync_server_db,
             server_db=server_db,
             hours_per_workday=settings.hours_per_workday,
+            scenario_current_date=settings.scenario_current_date,
+            remaining_workdays=settings.remaining_workdays,
         )
     else:
         api_key = settings.openproject_api_key.strip()
@@ -87,11 +91,14 @@ def execute_csv_provisioning(
             report = provision_from_csv(
                 users_csv=users_csv,
                 projects_csv=projects_csv,
+                work_packages_csv=work_packages_csv,
                 rest_client=client,
                 dry_run=False,
                 sync_server_db=sync_server_db,
                 server_db=server_db,
                 hours_per_workday=settings.hours_per_workday,
+                scenario_current_date=settings.scenario_current_date,
+                remaining_workdays=settings.remaining_workdays,
             )
 
     render_provisioning_report(report)
@@ -109,6 +116,13 @@ def main(
     projects_csv: Annotated[
         Path | None,
         typer.Option("--projects-csv", help="Path to projects.csv."),
+    ] = None,
+    work_packages_csv: Annotated[
+        Path | None,
+        typer.Option(
+            "--work-packages-csv",
+            help="Path to work_packages.csv (defaults beside projects.csv).",
+        ),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -130,6 +144,7 @@ def main(
     execute_csv_provisioning(
         users_csv=users_csv,
         projects_csv=projects_csv,
+        work_packages_csv=work_packages_csv,
         dry_run=dry_run,
         sync_server_db=sync_server_db,
         auth_scheme=auth_scheme,

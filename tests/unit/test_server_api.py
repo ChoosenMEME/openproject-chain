@@ -27,7 +27,7 @@ class _FakeProvisioner:
         return SeedResult(
             project_id=project_id,
             action=action,
-            created_work_packages=10 if action == "stage_1" else 0,
+            created_work_packages=12 if action == "stage_1" else 0,
             created_comments=4 if action == "stage_1" else (1 if action == "stage_2" else 0),
             deleted_work_packages=10 if action == "reset" else 0,
         )

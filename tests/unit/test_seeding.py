@@ -23,17 +23,19 @@ from openproject_chain.clients.seeding import (
 
 
 def test_canonical_stage_1_specification() -> None:
-    assert len(STAGE_1_WORK_PACKAGES) == 10
+    assert len(STAGE_1_WORK_PACKAGES) == 16
     assert len(STAGE_1_COMMENTS) == 4
 
     closed_days = sum(wp.effort_days for wp in STAGE_1_WORK_PACKAGES if wp.status_name == "Closed")
     open_days = sum(wp.effort_days for wp in STAGE_1_WORK_PACKAGES if wp.status_name != "Closed")
     assert closed_days == 15.0
-    assert open_days == 28.0
+    assert open_days == 30.0
 
-    schedule = build_work_package_schedule(date(2026, 11, 2))
-    assert schedule["WP-04"][0] == date(2026, 11, 2)
-    assert schedule["WP-10"] == (date(2026, 12, 11), date(2026, 12, 11))
+    schedule = build_work_package_schedule(date(2026, 12, 15))
+    assert schedule["WP-04"][0] == date(2026, 12, 15)
+    assert schedule["WP-11"] == (date(2026, 12, 7), date(2026, 12, 7))
+    assert schedule["WP-12"] == (date(2026, 12, 8), date(2026, 12, 14))
+    assert schedule["WP-10"] == (date(2027, 2, 8), date(2027, 2, 8))
 
 
 def test_seed_stage_1_stage_2_idempotent_and_reset(
@@ -123,11 +125,11 @@ def test_seed_stage_1_stage_2_idempotent_and_reset(
         assert isinstance(res1, SeedResult)
         assert res1.action == "stage_1"
         assert res1.deleted_work_packages == 1
-        assert res1.created_work_packages == 10
-        assert res1.created_relations == 9
+        assert res1.created_work_packages == 16
+        assert res1.created_relations == 15
         assert res1.created_comments == 4
-        assert res1.deadline_date == date(2026, 12, 11)
-        assert len(res1.work_package_ids) == 10
+        assert res1.deadline_date == date(2027, 2, 8)
+        assert len(res1.work_package_ids) == 16
 
         res2_first = seed_stage_2(client, 42)
         assert res2_first.action == "stage_2"
@@ -146,7 +148,7 @@ def test_seed_stage_1_stage_2_idempotent_and_reset(
 
         reset_res = reset_project(client, 42)
         assert reset_res.action == "reset"
-        assert reset_res.deleted_work_packages == 10
+        assert reset_res.deleted_work_packages == 16
         assert state["wps"] == {}
 
     # seeding.py must remain completely free of CLI/stdout output

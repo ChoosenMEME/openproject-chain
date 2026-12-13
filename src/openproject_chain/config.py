@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-DEFAULT_SCENARIO_CURRENT_DATE = date(2026, 11, 2)
+DEFAULT_SCENARIO_CURRENT_DATE = date(2026, 12, 15)
 DEFAULT_REMAINING_WORKDAYS = 30
 DEFAULT_HOURS_PER_WORKDAY = 8.0
 DEFAULT_MAX_REVISIONS = 4
