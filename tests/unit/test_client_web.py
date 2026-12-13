@@ -387,10 +387,9 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     assert "ada-personal-secret" not in client_settings.session_file_path.read_text(
         encoding="utf-8"
     )
-    assert (
-        ClientSessionStore(client_settings).load_session().openproject_api_key
-        == "ada-personal-secret"
-    )  # type: ignore[union-attr]
+    session = ClientSessionStore(client_settings).load_session()
+    assert session is not None
+    assert session.openproject_api_key == "ada-personal-secret"
     assert resolve_openproject_target(client_settings).api_key == "ada-personal-secret"
     old_format = ClientSessionStore(client_settings).load_session()
     assert old_format is not None

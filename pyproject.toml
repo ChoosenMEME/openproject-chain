@@ -48,6 +48,9 @@ packages = ["src/openproject_chain"]
 target-version = "py312"
 line-length = 100
 src = ["src", "tests"]
+extend-exclude = [
+    ".test-tmp",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

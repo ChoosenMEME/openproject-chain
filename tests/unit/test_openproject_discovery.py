@@ -137,14 +137,30 @@ def test_readable_project_does_not_imply_write_access() -> None:
             return httpx.Response(200, json={"total": 0, "_embedded": {"elements": []}})
         raise AssertionError(path)
 
-    kwargs = {"course_projects": [_course(202)], "transport": httpx.MockTransport(handle)}
-    full = verify_openproject_access("https://op.example.com", "key", 202, **kwargs)
+    course_projects = [_course(202)]
+    transport = httpx.MockTransport(handle)
+
+    full = verify_openproject_access(
+        "https://op.example.com",
+        "key",
+        202,
+        course_projects=course_projects,
+        transport=transport,
+    )
+
     assert not full.ok
     assert full.missing_permissions == ["create", "edit"]
     assert full.projects[0].permissions.read
+
     read_only = verify_openproject_access(
-        "https://op.example.com", "key", 202, required_permissions=("read",), **kwargs
+        "https://op.example.com",
+        "key",
+        202,
+        course_projects=course_projects,
+        required_permissions=("read",),
+        transport=transport,
     )
+
     assert read_only.ok
 
 
