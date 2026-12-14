@@ -1,17 +1,31 @@
-"""Aufgabe 1A: vorbereiteter MCP-Agent."""
+"""Aufgabe 1A: LangChain Standard-Agent mit MCP-Tools und eigenem @tool."""
 
-from workshop import agent, tools
+from datetime import date
 
-prompt = """
+from langchain.agents import create_agent
+from langchain_core.tools import tool
+
+from workshop import emit_trace, get_llm, get_mcp_tools
+
+PROMPT = """
 Analysiere den aktuellen Stand meiner Bachelorarbeit.
-Welche Aufgaben sind abgeschlossen?
-Welche Aufgaben sind noch offen?
-Welches Betreuerfeedback liegt vor?
+Welche Aufgaben sind abgeschlossen, welche sind offen, welches Betreuerfeedback liegt vor
+und wie viele Tage bleiben noch bis zur nächsten Frist?
 """
 
-answer = agent(
-    prompt,
-    tools=[tools.get_work_packages, tools.get_comments],
-)
 
-print(answer)
+# TODO: Ergänze den @tool-Decorator und einen klaren Docstring (inkl. Datumsformat YYYY-MM-DD).
+def days_until(deadline_iso: str) -> int:
+    return (date.fromisoformat(deadline_iso) - date.today()).days
+
+
+mcp_tools = get_mcp_tools("work_packages", "comments")
+
+# TODO: Erstelle den Agenten mit:
+#       create_agent(model=get_llm(), tools=[*mcp_tools, days_until], system_prompt=...)
+agent = None
+
+# TODO: Führe den Agenten mit agent.invoke({"messages": [("user", PROMPT)]}) aus.
+result = {"messages": []}
+
+emit_trace(result["messages"])

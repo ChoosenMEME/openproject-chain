@@ -39,6 +39,7 @@ class CommentSummary(BaseModel):
 
     id: int
     work_package_id: int
+    work_package_title: str = ""
     author: str = ""
     body: str
     created_at: str | None = None

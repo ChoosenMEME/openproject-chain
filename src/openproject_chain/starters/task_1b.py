@@ -1,21 +1,31 @@
-"""Aufgabe 1B: Betreuerkommentare strukturiert auswerten."""
+"""Aufgabe 1B: Betreuerkommentare mit ChatPromptTemplate und Pydantic auswerten."""
 
-from pydantic import BaseModel
+from typing import Literal
 
-from workshop import emit, llm, project
+from langchain_core.prompts import ChatPromptTemplate
+from pydantic import BaseModel, Field
+
+from workshop import emit, get_llm, project
 
 comments = project.get_comments()
 
 
 class Recommendation(BaseModel):
-    # TODO: Ergänze recommendation und priority als Textfelder.
-    pass
+    recommendation: str = Field(description="Konkrete nächste Aktion in einem Satz")
+    priority: Literal["hoch", "mittel", "niedrig"] = Field(
+        description="Dringlichkeit für die Abgabe"
+    )
+    # TODO: Ergänze needs_scope_change: bool = Field(description=...)
 
 
-# TODO: Verwende llm.with_structured_output(Recommendation).
-model = llm
+# TODO: Erstelle prompt = ChatPromptTemplate.from_messages([...]) mit System- und Human-Nachricht.
+prompt = None
+
+# TODO: Verbinde prompt | get_llm().with_structured_output(Recommendation).
+chain = None
 
 for comment in comments:
-    # TODO: Analysiere comment mit model.invoke(...).
-    # TODO: Übermittle das Ergebnis mit emit(..., source=comment).
-    pass
+    # TODO: Rufe chain.invoke(...) mit work_package und comment_body auf.
+    result = None
+    if result is not None:
+        emit(result, source=comment)

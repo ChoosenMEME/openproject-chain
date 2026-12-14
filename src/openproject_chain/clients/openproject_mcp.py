@@ -506,6 +506,7 @@ class OpenProjectMCPClient:
                     CommentSummary(
                         id=comment_id,
                         work_package_id=wp_id,
+                        work_package_title=title,
                         author=author,
                         body=body,
                         created_at=raw_comment.get("createdAt"),
