@@ -76,6 +76,13 @@ class ServerDatabase:
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
+    def check_writable(self) -> None:
+        """Verify that the database can be initialized and a write transaction opened."""
+        self._ensure_initialized()
+        with contextlib.closing(sqlite3.connect(self.db_path, timeout=1)) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.rollback()
+
     def _ensure_initialized(self) -> None:
         if self._initialized:
             return

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import runpy
+import sqlite3
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -172,7 +173,14 @@ def create_server_app(
 
     @fastapi_app.get("/health")
     def health() -> dict[str, str]:
-        """Return service health status."""
+        """Return service health status after checking database write access."""
+        try:
+            db.check_writable()
+        except (OSError, sqlite3.Error) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Server database is not writable.",
+            ) from exc
         return {"status": "ok", "service": "server", "version": __version__}
 
     @fastapi_app.post("/api/v1/client/login", response_model=ClientSessionResponse)

@@ -71,6 +71,21 @@ def _make_test_client(
     return TestClient(app), db, prov
 
 
+def test_health_reports_database_write_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, db, _prov = _make_test_client(tmp_path)
+    assert client.get("/health").status_code == 200
+
+    def deny_write() -> None:
+        raise sqlite3.OperationalError("attempt to write a readonly database")
+
+    monkeypatch.setattr(db, "check_writable", deny_write)
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Server database is not writable."
+
+
 def test_login_creates_private_profile_and_never_leaks_api_key(tmp_path: Path) -> None:
     client, db, _prov = _make_test_client(tmp_path)
     assert client.post("/api/v1/client/register", json={"display_name": "Ada"}).status_code == 404
