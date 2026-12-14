@@ -427,6 +427,33 @@ def register_task_routes(
             run_status = "aborted"
         if task_id == "2C" and check == "Wartet auf Freigabe":
             run_status = "waiting_hitl"
+        final_ev = next(
+            (
+                event.get("data")
+                for event in reversed(result.events)
+                if event.get("kind") == "final_state"
+            ),
+            None,
+        )
+        val_ev = next(
+            (
+                event.get("data")
+                for event in reversed(result.events)
+                if event.get("kind") == "validation"
+            ),
+            None,
+        )
+        selected_method = None
+        if isinstance(final_ev, dict):
+            method_obj = final_ev.get("method")
+            if isinstance(method_obj, dict) and isinstance(method_obj.get("method_name"), str):
+                selected_method = method_obj["method_name"]
+            elif isinstance(final_ev.get("plan"), dict):
+                plan_method = final_ev["plan"].get("selected_method")
+                if isinstance(plan_method, dict) and isinstance(
+                    plan_method.get("method_name"), str
+                ):
+                    selected_method = plan_method["method_name"]
         with suppress(WorkshopServerError, httpx.HTTPError):
             await server.report_run(
                 session.session_token,
@@ -434,7 +461,16 @@ def register_task_routes(
                     task_id=task_id,
                     run_id=run_id,
                     status=run_status,
+                    is_valid=final_ev.get("valid") if isinstance(final_ev, dict) else None,
+                    selected_method=selected_method,
+                    total_effort_days=(
+                        val_ev.get("total_effort_days") if isinstance(val_ev, dict) else None
+                    ),
+                    buffer_days=val_ev.get("buffer_days") if isinstance(val_ev, dict) else None,
                     duration_sec=result.duration_sec,
+                    revision_count=(
+                        final_ev.get("revisions") if isinstance(final_ev, dict) else None
+                    ),
                     summary=check,
                 ),
             )

@@ -19,6 +19,9 @@ class Recommendation(BaseModel):
 
 
 # TODO: Erstelle prompt = ChatPromptTemplate.from_messages([...]) mit System- und Human-Nachricht.
+#       Hinweis: Prüfe im System-Prompt auch, ob ein Kommentar echtes fachliches Feedback ist
+#       (bei scherzhaften oder informellen Kommentaren: priority="niedrig",
+#       needs_scope_change=False).
 prompt = None
 
 # TODO: Verbinde prompt | get_llm().with_structured_output(Recommendation).

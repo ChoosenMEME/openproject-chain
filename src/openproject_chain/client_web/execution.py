@@ -72,12 +72,13 @@ class TaskExecutor:
         bootstrap: ClientBootstrapResponse,
         openproject_api_key: str,
         *,
-        timeout_sec: float = 120.0,
+        timeout_sec: float | None = None,
         thread_id: str | None = None,
         resume_decision: bool | None = None,
     ) -> TaskExecution:
         if task_id in self._active:
             raise RuntimeError("Diese Aufgabe wird bereits ausgeführt.")
+        effective_timeout = self.settings.task_timeout_sec if timeout_sec is None else timeout_sec
         _code, code_hash, _mtime = self.workspace.read(task_id)
         result = TaskExecution(task_id=task_id, code_hash=code_hash)
         self._results[task_id] = result
@@ -107,6 +108,10 @@ class TaskExecutor:
                     "WORKSHOP_LLM_API_KEY": self.settings.llm_api_key,
                     "WORKSHOP_LLM_BASE_URL": self.settings.llm_base_url,
                     "WORKSHOP_LLM_MODEL": self.settings.llm_model,
+                    "WORKSHOP_LLM_TEMPERATURE": str(self.settings.llm_temperature),
+                    "WORKSHOP_LLM_STRUCTURED_OUTPUT_METHOD": (
+                        self.settings.llm_structured_output_method
+                    ),
                     "WORKSHOP_SCENARIO_DATE": bootstrap.scenario.current_date.isoformat(),
                     "WORKSHOP_REMAINING_WORKDAYS": str(bootstrap.scenario.remaining_workdays),
                     "WORKSHOP_HOURS_PER_WORKDAY": str(bootstrap.scenario.hours_per_workday),
@@ -133,7 +138,9 @@ class TaskExecutor:
             )
             self._running[task_id] = process
             try:
-                stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout_sec)
+                stdout, stderr = await asyncio.wait_for(
+                    process.communicate(), timeout=effective_timeout
+                )
             except TimeoutError:
                 process.kill()
                 stdout, stderr = await process.communicate()

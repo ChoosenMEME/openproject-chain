@@ -30,8 +30,6 @@ from openproject_chain.config import ClientSettings
 from openproject_chain.domain.plan_validator import validate_project_plan
 from openproject_chain.schemas.feedback import CommentSummary, ProjectContext
 from openproject_chain.schemas.planning import (
-    AdjustedResearchQuestion,
-    AlternativeMethodChoice,
     PlanValidationReport,
     ProjectPlan,
 )
@@ -71,6 +69,10 @@ def _settings() -> ClientSettings:
         llm_api_key=os.environ.get("WORKSHOP_LLM_API_KEY", ""),
         llm_base_url=os.environ.get("WORKSHOP_LLM_BASE_URL", "https://api.openai.com/v1"),
         llm_model=os.environ.get("WORKSHOP_LLM_MODEL", "gpt-4o"),
+        llm_temperature=float(os.environ.get("WORKSHOP_LLM_TEMPERATURE", "0.2")),
+        llm_structured_output_method=os.environ.get(
+            "WORKSHOP_LLM_STRUCTURED_OUTPUT_METHOD", "json_schema"
+        ),
     )
 
 
@@ -233,41 +235,55 @@ def _structured(schema: type[BaseModel], prompt: str) -> Any:
     return create_structured_chat_model(_settings(), schema).invoke(prompt)
 
 
-def _method(context: ProjectContext) -> AlternativeMethodChoice:
-    prompt = (
-        "Wähle für diese Bachelorarbeit eine realistische alternative Forschungsmethode "
-        "ohne neue Interviews. Nutze den tatsächlichen Projektstand: "
-        f"{context.model_dump_json()}"
+def _compact_context_summary(context: ProjectContext) -> str:
+    """Build a compact prompt summary of closed/open work packages and comments."""
+    closed_lines = [
+        f"- {wp.ref_id or f'WP-{wp.id}'} (id={wp.id}, type={wp.work_package_type}, "
+        f"title={wp.title!r}, effort={wp.estimated_hours}h)"
+        for wp in context.work_packages
+        if wp.is_closed
+    ]
+    open_lines = [
+        f"- {wp.ref_id or f'WP-{wp.id}'} (id={wp.id}, type={wp.work_package_type}, "
+        f"status={wp.status}, title={wp.title!r}, effort={wp.estimated_hours}h)"
+        for wp in context.work_packages
+        if not wp.is_closed
+    ]
+    comment_lines = [
+        f"- [WP {c.work_package_id} ({c.work_package_title})] {c.body}"
+        for c in context.comments
+    ]
+    return (
+        f"Projekt: {context.project_name} (ID {context.project_id})\n"
+        "Geschlossene APs (MÜSSEN exakt mit action='keep' und unverändertem title erhalten "
+        "bleiben):\n"
+        + ("\n".join(closed_lines) or "- keine")
+        + "\nOffene APs:\n"
+        + ("\n".join(open_lines) or "- keine")
+        + "\nKommentare:\n"
+        + ("\n".join(comment_lines) or "- keine")
     )
-    result = _structured(AlternativeMethodChoice, prompt)
-    choice = AlternativeMethodChoice.model_validate(result)
-    _event("method", choice)
-    return choice
 
 
-def _question(context: ProjectContext, method: AlternativeMethodChoice) -> str:
-    prompt = (
-        "Formuliere eine Forschungsfrage passend zur Methode und zum Projekt. "
-        f"Methode: {method.model_dump_json()}. Projekt: {context.model_dump_json()}"
+def _planning_rules_instruction() -> str:
+    budget = os.environ.get("WORKSHOP_REMAINING_WORKDAYS", "30")
+    return (
+        "Plane eine realistische alternative Forschungsmethode OHNE neue Interviews "
+        "(z. B. Dokumenten-/Inhaltsanalyse, Fallstudie, Sekundärdatenanalyse) und passe die "
+        "Forschungsfrage an. Halte zwingend alle 8 Planungsregeln ein:\n"
+        "1. Alle geschlossenen Arbeitspakete: action='keep' und exakt derselbe title.\n"
+        "2. Alle ref_id in depends_on müssen existieren und dürfen NICHT action='cancel' haben.\n"
+        "3. Keine Zyklen in depends_on.\n"
+        f"4. Kritischer Pfad <= {budget} AT.\n"
+        f"5. Summe effort_days aller aktiven (nicht-canceled) offenen APs <= {budget} AT.\n"
+        "6. Genau 1 aktiver Abgabe-Meilenstein ref_id='WP-10' mit work_package_type='Milestone' "
+        "und effort_days=0.0.\n"
+        "7. Alle 4 Pflichtphasen müssen durch aktive offene APs abgedeckt sein: "
+        "'methodology', 'data_collection_analysis', 'discussion', 'writing_submission'.\n"
+        "8. WP-05, WP-06 und WP-07 müssen explizit enthalten sein mit action='cancel' oder "
+        "action='update' ohne Interview-Begriffe (kein 'interview', 'leitfaden', 'transkript', "
+        "'befragung' im Titel)."
     )
-    result = _structured(AdjustedResearchQuestion, prompt)
-    question = AdjustedResearchQuestion.model_validate(result).research_question
-    _event("question", question)
-    return question
-
-
-def _plan(context: ProjectContext, method: AlternativeMethodChoice, question: str) -> ProjectPlan:
-    prompt = (
-        "Erstelle einen vollständigen Projektplan für den tatsächlichen Ist-Stand. "
-        "Geschlossene Arbeitspakete erhalten; weggefallene Interviews berücksichtigen; "
-        "Frist, Abhängigkeiten und Aufwand beachten. "
-        f"Methode: {method.model_dump_json()}. Forschungsfrage: {question}. "
-        f"Projekt: {context.model_dump_json()}"
-    )
-    result = _structured(ProjectPlan, prompt)
-    plan = ProjectPlan.model_validate(result)
-    _event("plan", plan)
-    return plan
 
 
 class PlanState(TypedDict, total=False):
@@ -299,15 +315,22 @@ def initial_state() -> PlanState:
 def generate_plan(state: PlanState) -> dict[str, Any]:
     """Generate an alternative method, research question, and initial project plan."""
     context = _parse_context(state.get("context"))
-    method = _method(context)
-    question = _question(context, method)
-    plan = _plan(context, method, question)
+    prompt = (
+        f"{_planning_rules_instruction()}\n\n"
+        f"{_compact_context_summary(context)}"
+    )
+    plan = ProjectPlan.model_validate(_structured(ProjectPlan, prompt))
+    _event("method", plan.selected_method)
+    _event("question", plan.adjusted_research_question)
+    _event("plan", plan)
     _event("node", "generate")
     return {
-        "method": method.model_dump(mode="json"),
-        "question": question,
+        "method": plan.selected_method.model_dump(mode="json"),
+        "question": plan.adjusted_research_question,
         "plan": plan.model_dump(mode="json"),
-        "history": [f"generate: Methode '{method.method_name}' & Entwurf erstellt"],
+        "history": [
+            f"generate: Methode '{plan.selected_method.method_name}' & Entwurf erstellt"
+        ],
     }
 
 
@@ -352,12 +375,21 @@ def revise_plan(state: PlanState) -> dict[str, Any]:
     """Revise the current project plan based on deterministic validation issues."""
     issues = state.get("issues", [])
     report_data = state.get("report")
+    metrics = {}
+    if isinstance(report_data, dict):
+        metrics = {
+            "critical_path_days": report_data.get("critical_path_days"),
+            "total_effort_days": report_data.get("total_effort_days"),
+            "buffer_days": report_data.get("buffer_days"),
+        }
     context = _parse_context(state.get("context"))
     prompt = (
-        "Überarbeite diesen Projektplan anhand der konkreten Validierungsfehler. "
-        f"Plan: {state.get('plan')}. Fehler: {json.dumps(issues, ensure_ascii=False)}. "
-        f"Bericht: {json.dumps(report_data, ensure_ascii=False)}. "
-        f"Projekt: {context.model_dump_json()}"
+        "Behebe ALLE folgenden Validierungsfehler im Projektplan.\n"
+        f"{_planning_rules_instruction()}\n\n"
+        f"Validierungsfehler:\n{json.dumps(issues, ensure_ascii=False)}\n"
+        f"Kennzahlen: {json.dumps(metrics, ensure_ascii=False)}\n"
+        f"Aktueller Plan:\n{json.dumps(state.get('plan'), ensure_ascii=False)}\n\n"
+        f"{_compact_context_summary(context)}"
     )
     result = _structured(ProjectPlan, prompt)
     plan = ProjectPlan.model_validate(result)

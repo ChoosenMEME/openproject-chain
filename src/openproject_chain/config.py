@@ -45,6 +45,8 @@ class ServerSettings(BaseSettings):
     log_level: str = DEFAULT_LOG_LEVEL
 
     data_dir: Path = Path("./data")
+    csv_projects_path: Path = Path("./csv/projects.csv")
+    csv_work_packages_path: Path = Path("./csv/work_packages.csv")
 
     @field_validator("openproject_base_url")
     @classmethod
@@ -89,9 +91,12 @@ class ClientSettings(BaseSettings):
     llm_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     llm_structured_output_method: str = "json_schema"
     openproject_api_key: str = ""
+    task_timeout_sec: float = Field(default=300.0, ge=10.0)
     log_level: str = DEFAULT_LOG_LEVEL
 
     data_dir: Path = Path("./data")
+    csv_projects_path: Path = Path("./csv/projects.csv")
+    csv_work_packages_path: Path = Path("./csv/work_packages.csv")
     workspace_dir: Path = Path("./workspace")
 
     @property

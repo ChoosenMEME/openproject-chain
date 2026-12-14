@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from openproject_chain.clients.csv_provisioning import seed_project_from_csv
 from openproject_chain.clients.openproject_mcp import AuthScheme
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
 from openproject_chain.clients.seeding import (
@@ -81,6 +82,25 @@ class OpenProjectProvisioner:
             if action == "reset":
                 return reset_project(client, project_id)
             if action == "stage_1":
+                if (
+                    self.settings.csv_projects_path.is_file()
+                    and self.settings.csv_work_packages_path.is_file()
+                ):
+                    project_data = client.get_project(project_id)
+                    identifier = str(project_data.get("identifier") or "")
+                    if identifier:
+                        csv_result = seed_project_from_csv(
+                            client,
+                            project_id,
+                            identifier,
+                            projects_csv=self.settings.csv_projects_path,
+                            work_packages_csv=self.settings.csv_work_packages_path,
+                            hours_per_workday=self.settings.hours_per_workday,
+                            current_date=self.settings.scenario_current_date,
+                            reset_first=True,
+                        )
+                        if csv_result is not None:
+                            return csv_result
                 return seed_stage_1(
                     client,
                     project_id,
@@ -119,6 +139,8 @@ async def execute_reset_request(
     )
     try:
         prov.seed_project(resetting.project_id, "stage_1")
+        if {"2A", "2B", "2C"} & set(db.get_unlocked_tasks()):
+            prov.seed_project(resetting.project_id, "stage_2")
     except Exception as exc:
         failed = db.update_reset_request_status(request_id, "failed", error_message=str(exc))
         assert failed is not None
@@ -176,3 +198,23 @@ async def reject_reset_request(
         )
     )
     return rejected
+
+
+def seed_stage_2_for_all_participants(
+    db: ServerDatabase,
+    prov: ProjectProvisioner,
+) -> dict[str, int]:
+    """Idempotently post the Stage 2 WP-06 escalation comment to all participant projects."""
+    summary = {"created": 0, "skipped": 0, "failed": 0}
+    seen_projects: set[int] = set()
+    for participant in db.list_participants():
+        if participant.project_id <= 0 or participant.project_id in seen_projects:
+            continue
+        seen_projects.add(participant.project_id)
+        try:
+            res = prov.seed_project(participant.project_id, "stage_2")
+            summary["created"] += res.created_comments
+            summary["skipped"] += res.skipped_comments
+        except Exception:
+            summary["failed"] += 1
+    return summary

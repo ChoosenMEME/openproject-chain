@@ -111,8 +111,8 @@
   {% elif task_id == '1B' %}
     {% set recommendations = result.events|selectattr('kind', 'equalto', 'structured_result')|list %}
     {% if recommendations %}
-    <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Betreuerkommentar</th><th>Empfehlung</th><th>Priorität</th><th>Planänderung</th></tr></thead><tbody>
-    {% for item in recommendations %}<tr><td>{{ item.data.source.work_package_title or ('#' ~ (item.data.source.work_package_id or '–')) }}</td><td>{{ item.data.source.body or item.data.source }}</td><td>{{ item.data.result.recommendation or '–' }}</td><td>{{ item.data.result.priority or 'Unbekannt' }}</td><td>{{ 'Ja' if item.data.result.needs_scope_change else 'Nein' }}</td></tr>{% endfor %}
+    <div class="ds-table-wrap"><table class="ds-table task-wrap-table"><thead><tr><th>Arbeitspaket</th><th>Betreuerkommentar</th><th>Empfehlung</th><th>Priorität</th><th>Planänderung</th></tr></thead><tbody>
+    {% for item in recommendations %}<tr><td>{{ item.data.source.work_package_title or ('#' ~ (item.data.source.work_package_id or '–')) }}</td><td>{{ item.data.source.body or item.data.source }}</td><td>{{ item.data.result.recommendation or '–' }}</td><td class="task-nowrap">{{ item.data.result.priority or 'Unbekannt' }}</td><td class="task-nowrap">{{ 'Ja' if item.data.result.needs_scope_change else 'Nein' }}</td></tr>{% endfor %}
     </tbody></table></div>
     {% endif %}
   {% elif task_id == '2A' %}
@@ -123,8 +123,15 @@
     {% set st = final[-1].data %}
     <p>Plan gültig: {{ 'Ja' if st.valid else 'Nein' }} · Fehler: {{ (st.issues or [])|length }}</p>
     {% if st.history %}<p>Verlauf (Reducer): {{ st.history|join(' → ') }}</p>{% endif %}
+    {% if st.method %}<p><strong>Methode:</strong> {{ st.method.method_name or st.method }}</p>{% endif %}
+    {% if st.question %}<p><strong>Forschungsfrage:</strong> {{ st.question }}</p>{% endif %}
     {% if st.issues %}<ul>{% for issue in st.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% endif %}
-    <pre class="task-output">{{ st.plan|tojson(indent=2) }}</pre>
+    {% if st.plan and st.plan.work_packages %}
+    <div class="ds-table-wrap"><table class="ds-table task-wrap-table"><thead><tr><th>Ref</th><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand</th><th>Phase</th><th>Abhängigkeiten</th></tr></thead><tbody>
+    {% for wp in st.plan.work_packages %}<tr><td class="task-nowrap">{{ wp.ref_id }}</td><td>{{ wp.title }}</td><td class="task-nowrap">{{ wp.action }}</td><td class="task-nowrap">{{ wp.effort_days }} AT</td><td class="task-nowrap">{{ wp.phase }}</td><td>{{ wp.depends_on|join(', ') or '–' }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% endif %}
+    <details><summary>Rohdaten (JSON)</summary><pre class="task-output">{{ st.plan|tojson(indent=2) }}</pre></details>
     {% endif %}
   {% elif task_id == '2B' %}
     {% set edges = result.events|selectattr('kind', 'equalto', 'graph_edges')|list %}
@@ -132,9 +139,20 @@
     {% set final = result.events|selectattr('kind', 'equalto', 'final_state')|list %}
     {% if edges %}<h3>Tatsächlicher Graph</h3><div class="ds-row">{% for edge in edges[0].data %}<span class="ds-status">{{ edge['from'] }} → {{ edge.to }}</span>{% endfor %}</div>{% endif %}
     {% if nodes %}<p>Ausgeführte Nodes: {% for node in nodes %}{{ node.data }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
-    {% if final %}<p>Revisionen: {{ final[-1].data.revisions or 0 }} · Plan gültig: {{ 'Ja' if final[-1].data.valid else 'Nein' }}</p>
-    {% if final[-1].data.history %}<p>Verlauf: {{ final[-1].data.history|join(' → ') }}</p>{% endif %}
-    <pre class="task-output">{{ final[-1].data|tojson(indent=2) }}</pre>{% endif %}
+    {% if final %}
+    {% set st = final[-1].data %}
+    <p>Revisionen: {{ st.revisions or 0 }} · Plan gültig: {{ 'Ja' if st.valid else 'Nein' }}</p>
+    {% if st.history %}<p>Verlauf: {{ st.history|join(' → ') }}</p>{% endif %}
+    {% if st.method %}<p><strong>Methode:</strong> {{ st.method.method_name or st.method }}</p>{% endif %}
+    {% if st.question %}<p><strong>Forschungsfrage:</strong> {{ st.question }}</p>{% endif %}
+    {% if st.issues %}<ul>{% for issue in st.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% endif %}
+    {% if st.plan and st.plan.work_packages %}
+    <div class="ds-table-wrap"><table class="ds-table task-wrap-table"><thead><tr><th>Ref</th><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand</th><th>Phase</th><th>Abhängigkeiten</th></tr></thead><tbody>
+    {% for wp in st.plan.work_packages %}<tr><td class="task-nowrap">{{ wp.ref_id }}</td><td>{{ wp.title }}</td><td class="task-nowrap">{{ wp.action }}</td><td class="task-nowrap">{{ wp.effort_days }} AT</td><td class="task-nowrap">{{ wp.phase }}</td><td>{{ wp.depends_on|join(', ') or '–' }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% endif %}
+    <details><summary>Rohdaten (JSON)</summary><pre class="task-output">{{ st|tojson(indent=2) }}</pre></details>
+    {% endif %}
   {% elif task_id == '2C' %}
     {% set checkpoints = result.events|selectattr('kind', 'equalto', 'checkpoint')|list %}
     {% if checkpoints %}<p>Gespeicherter Checkpoint: {{ checkpoints[-1].data.checkpoint_id }}</p>{% endif %}

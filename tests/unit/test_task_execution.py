@@ -308,3 +308,58 @@ def test_task1b_validation_rejects_missing_duplicate_unknown_and_invalid_sources
             comments, [_rec_payload(10), _rec_payload(20, source_override=bad_source)]
         )
         assert _check_result("1B", invalid_src) == "Teilweise korrekt"
+
+
+def test_generate_plan_uses_single_llm_call_and_respects_timeout_default(
+    monkeypatch: Any,
+) -> None:
+    import json
+
+    import workshop
+
+    settings = ClientSettings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.task_timeout_sec == 300.0
+
+    calls = 0
+
+    def _fake_structured(schema: Any, prompt: str) -> dict[str, Any]:
+        nonlocal calls
+        calls += 1
+        assert "WP-05, WP-06 und WP-07" in prompt
+        return {
+            "selected_method": {
+                "method_name": "Dokumentenanalyse",
+                "rationale": "Ohne Interviews machbar",
+                "data_source": "Verwaltungsdokumente",
+            },
+            "adjusted_research_question": "Wie lassen sich Dokumente analysieren?",
+            "rationale": "Kompakt",
+            "work_packages": [
+                {
+                    "ref_id": "WP-10",
+                    "title": "Abgabe",
+                    "work_package_type": "Milestone",
+                    "action": "keep",
+                    "effort_days": 0.0,
+                    "depends_on": [],
+                    "phase": "writing_submission",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(workshop, "_structured", _fake_structured)
+    out = workshop.generate_plan(
+        {
+            "context": json.dumps(
+                {
+                    "project_id": 42,
+                    "project_name": "Test",
+                    "work_packages": [],
+                    "comments": [],
+                }
+            )
+        }
+    )
+    assert calls == 1
+    assert out["method"]["method_name"] == "Dokumentenanalyse"
+    assert out["question"] == "Wie lassen sich Dokumente analysieren?"

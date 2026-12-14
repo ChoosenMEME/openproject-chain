@@ -22,8 +22,10 @@ result = agent.invoke({"messages": [("user", PROMPT)]})""",
         "wann es True oder False liefern soll.",
         'ChatPromptTemplate.from_messages([("system", "..."), '
         '("human", "Arbeitspaket: {work_package}\\nKommentar: {comment_body}")]) '
-        "trennt System- und Nutzernachricht. Die Pipeline entsteht über "
-        "chain = prompt | get_llm().with_structured_output(Recommendation).",
+        "trennt System- und Nutzernachricht. Weise im System-Prompt darauf hin, dass "
+        "scherzhafte oder informelle Kommentare ohne fachlichen Handlungsbedarf mit "
+        'priority="niedrig" und needs_scope_change=False markiert werden. Die Pipeline '
+        "entsteht über chain = prompt | get_llm().with_structured_output(Recommendation).",
         """class Recommendation(BaseModel):
     # recommendation und priority sind bereits vorgegeben
     needs_scope_change: bool = Field(description="Muss der Projektplan dafür geändert werden?")
@@ -147,7 +149,11 @@ prompt = ChatPromptTemplate.from_messages(
         (
             "system",
             "Du bist Betreuungs-Assistent für eine Bachelorarbeit. "
-            "Extrahiere präzise Handlungsempfehlungen aus Betreuerkommentaren.",
+            "Prüfe zuerst, ob der Kommentar echtes fachliches Betreuerfeedback enthält. "
+            "Bei scherzhaften, fachfremden oder rein informellen Kommentaren ohne konkreten "
+            "Handlungsbedarf antworte mit recommendation='Kein fachlicher Handlungsbedarf "
+            "(scherzhafter/informeller Kommentar)', priority='niedrig' und "
+            "needs_scope_change=False. Extrahiere sonst eine präzise Handlungsempfehlung.",
         ),
         (
             "human",

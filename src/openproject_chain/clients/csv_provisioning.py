@@ -12,6 +12,7 @@ import networkx as nx
 from pydantic import BaseModel, Field
 
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
+from openproject_chain.clients.seeding import SeedResult, reset_project
 from openproject_chain.config import (
     DEFAULT_HOURS_PER_WORKDAY,
     DEFAULT_REMAINING_WORKDAYS,
@@ -876,3 +877,102 @@ def provision_from_csv(
                     _add_action(report, "comment", c_key, "failed", str(exc))
 
     return report
+
+
+def seed_project_from_csv(
+    rest_client: OpenProjectRESTClient,
+    project_id: int | str,
+    project_identifier: str,
+    *,
+    projects_csv: Path,
+    work_packages_csv: Path,
+    hours_per_workday: float = DEFAULT_HOURS_PER_WORKDAY,
+    current_date: date = DEFAULT_SCENARIO_CURRENT_DATE,
+    reset_first: bool = True,
+) -> SeedResult | None:
+    """Restore one project's personalized work packages, relations, and comments from CSV."""
+    projects, errors = parse_projects_csv(
+        projects_csv,
+        work_packages_csv=work_packages_csv,
+        hours_per_workday=hours_per_workday,
+    )
+    if errors:
+        return None
+    target_ident = project_identifier.strip().casefold()
+    proj = next(
+        (item for item in projects if item.project_identifier.strip().casefold() == target_ident),
+        None,
+    )
+    if proj is None or not proj.work_packages:
+        return None
+
+    deleted_count = 0
+    if reset_first:
+        deleted_count = reset_project(rest_client, project_id).deleted_work_packages
+
+    statuses_by_name = {
+        str(s.get("name") or "").strip().casefold(): str(s["_links"]["self"]["href"])
+        for s in rest_client.list_statuses()
+        if isinstance(s.get("_links"), dict)
+    }
+    types_by_name = {
+        str(t.get("name") or "").strip().casefold(): str(t["_links"]["self"]["href"])
+        for t in rest_client.list_types(project_id)
+        if isinstance(t.get("_links"), dict)
+    }
+    application_date = proj.application_submitted_date or compute_application_date(current_date)
+
+    wp_ids: dict[str, int] = {}
+    for wp in proj.work_packages:
+        type_href = types_by_name.get(wp.wp_type.casefold())
+        status_href = statuses_by_name.get(wp.wp_status.casefold())
+        links: dict[str, Any] = {}
+        if type_href:
+            links["type"] = {"href": type_href}
+        if status_href:
+            links["status"] = {"href": status_href}
+        payload: dict[str, Any] = {
+            "subject": _wp_subject(wp),
+            "description": {
+                "format": "markdown",
+                "raw": add_ref_marker(wp.wp_description or wp.wp_title, wp.wp_ref),
+            },
+        }
+        if wp.effort_days > 0:
+            payload["estimatedTime"] = hours_to_iso8601(wp.effort_days * hours_per_workday)
+        payload.update(_schedule_fields(wp, application_date))
+        if links:
+            payload["_links"] = links
+        created_wp = rest_client.create_work_package(project_id, payload)
+        wp_ids[wp.wp_ref] = int(created_wp["id"])
+
+    created_relations = 0
+    for wp in proj.work_packages:
+        src_wp_id = wp_ids.get(wp.wp_ref)
+        if src_wp_id is None:
+            continue
+        for dep_ref in wp.depends_on:
+            dep_id = wp_ids.get(dep_ref)
+            if dep_id is None:
+                continue
+            rest_client.create_relation(src_wp_id, dep_id, "follows", project_id=project_id)
+            created_relations += 1
+
+    created_comments = 0
+    for wp in proj.work_packages:
+        if not wp.comment:
+            continue
+        src_wp_id = wp_ids.get(wp.wp_ref)
+        if src_wp_id is not None:
+            rest_client.create_comment(src_wp_id, wp.comment, project_id=project_id)
+            created_comments += 1
+
+    return SeedResult(
+        project_id=project_id,
+        action="stage_1",
+        deleted_work_packages=deleted_count,
+        created_work_packages=len(wp_ids),
+        created_relations=created_relations,
+        created_comments=created_comments,
+        work_package_ids=wp_ids,
+    )

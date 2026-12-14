@@ -125,7 +125,7 @@ async def test_project_reset_request_execute_reject_and_stale_2c_checkpoint(
         assert ev2.event == "project_reset_completed"
         assert ev2.reset_status == "completed"
         assert ev2.project_id == 42
-    assert prov.seed_calls == [(42, "stage_1")]
+    assert prov.seed_calls == [(42, "stage_1"), (42, "stage_2")]
 
     # 3. Grace requests reset -> Instructor rejects it
     grace_req = srv_tc.post(
@@ -136,7 +136,7 @@ async def test_project_reset_request_execute_reject_and_stale_2c_checkpoint(
     rej_resp = srv_tc.post(f"/api/v1/instructor/reset-requests/{grace_req['id']}/reject")
     assert rej_resp.status_code == 200
     assert rej_resp.json()["status"] == "rejected"
-    assert prov.seed_calls == [(42, "stage_1")]  # untouched
+    assert prov.seed_calls == [(42, "stage_1"), (42, "stage_2")]  # untouched
 
     # 4. Client web dashboard & stale 2C checkpoint invalidation
     client_settings = ClientSettings(
@@ -211,3 +211,111 @@ async def test_project_reset_request_execute_reject_and_stale_2c_checkpoint(
     decide_resp = client_tc.post("/tasks/2c/decision", data={"decision": "approve"})
     assert decide_resp.status_code == 409
     assert "Checkpoint ist veraltet" in decide_resp.text
+
+
+def test_unlocking_2a_auto_seeds_stage_2_and_reset_reapplies_stage_2(tmp_path: Path) -> None:
+    server_settings = ServerSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        instructor_username="instructor",
+        instructor_password_hash=hash_password("pw", iterations=1_000),
+        session_secret_key="sec",
+        openproject_api_key="server-admin-secret",
+        data_dir=tmp_path,
+    )
+    server_db = ServerDatabase(server_settings.server_db_path)
+    prov = _FakeProvisioner()
+    server_app = create_server_app(
+        server_settings,
+        database=server_db,
+        provisioner=prov,
+    )
+    srv_tc = TestClient(server_app)
+    assert (
+        srv_tc.post(
+            "/api/v1/instructor/login",
+            json={"username": "instructor", "password": "pw"},
+        ).status_code
+        == 200
+    )
+
+    p1 = srv_tc.post("/api/v1/client/login", json={"display_name": "Ada"}).json()
+    p2 = srv_tc.post("/api/v1/client/login", json={"display_name": "Grace"}).json()
+    server_db.update_participant(p1["participant_id"], project_id=42)
+    server_db.update_participant(p2["participant_id"], project_id=43)
+
+    # Unlocking 2A automatically triggers Stage 2 seeding for all participant projects
+    toggle = srv_tc.patch("/api/v1/instructor/tasks/2A", json={"unlocked": True})
+    assert toggle.status_code == 200
+    assert toggle.json()["stage_2_seeding"] == {"created": 2, "skipped": 0, "failed": 0}
+    assert prov.seed_calls == [(42, "stage_2"), (43, "stage_2")]
+
+    # Request and execute reset for Ada -> re-runs stage_1 AND stage_2 because 2A is unlocked
+    prov.seed_calls.clear()
+    req = srv_tc.post(
+        "/api/v1/client/project-reset",
+        json={"reason": "Reset"},
+        headers={"Authorization": f"Bearer {p1['session_token']}"},
+    ).json()
+    exec_resp = srv_tc.post(f"/api/v1/instructor/reset-requests/{req['id']}/execute")
+    assert exec_resp.status_code == 200
+    assert prov.seed_calls == [(42, "stage_1"), (42, "stage_2")]
+
+
+def test_seed_project_from_csv_restores_personalized_project(tmp_path: Path) -> None:
+    from openproject_chain.clients.csv_provisioning import seed_project_from_csv
+
+    projects_csv = tmp_path / "projects.csv"
+    projects_csv.write_text(
+        "project_identifier,project_name,project_description,member_login,application_submitted_date\n"
+        "ws-ada,Ada: KI-Agenten,Beschreibung,ada,2026-12-07\n",
+        encoding="utf-8",
+    )
+    wps_csv = tmp_path / "work_packages.csv"
+    wps_csv.write_text(
+        "project_identifier,wp_ref,wp_title,wp_type,wp_status,effort_days,wp_description,depends_on,comment\n"
+        "ws-ada,WP-01,Thema,Task,Closed,5,Desc,,\n"
+        "ws-ada,WP-08,Diskussion,Task,New,4,Desc,WP-01,Personalisierter Kommentar\n",
+        encoding="utf-8",
+    )
+
+    created_wps: list[dict[str, Any]] = []
+    created_rels: list[tuple[int, int, str]] = []
+    created_comments: list[tuple[int, str]] = []
+
+    class _FakeRest:
+        def list_work_packages(self, _pid: int | str) -> list[dict[str, Any]]:
+            return []
+
+        def list_statuses(self) -> list[dict[str, Any]]:
+            return [
+                {"name": "Closed", "_links": {"self": {"href": "/api/v3/statuses/1"}}},
+                {"name": "New", "_links": {"self": {"href": "/api/v3/statuses/2"}}},
+            ]
+
+        def list_types(self, _pid: int | str) -> list[dict[str, Any]]:
+            return [{"name": "Task", "_links": {"self": {"href": "/api/v3/types/1"}}}]
+
+        def create_work_package(self, _pid: int | str, payload: dict[str, Any]) -> dict[str, Any]:
+            created_wps.append(payload)
+            return {"id": 100 + len(created_wps)}
+
+        def create_relation(
+            self, from_id: int, to_id: int, relation_type: str, *, project_id: int | str
+        ) -> None:
+            created_rels.append((from_id, to_id, relation_type))
+
+        def create_comment(self, wp_id: int, body: str, *, project_id: int | str) -> None:
+            created_comments.append((wp_id, body))
+
+    res = seed_project_from_csv(
+        _FakeRest(),  # type: ignore[arg-type]
+        42,
+        "ws-ada",
+        projects_csv=projects_csv,
+        work_packages_csv=wps_csv,
+    )
+    assert res is not None
+    assert res.created_work_packages == 2
+    assert res.created_relations == 1
+    assert res.created_comments == 1
+    assert created_comments == [(102, "Personalisierter Kommentar")]
