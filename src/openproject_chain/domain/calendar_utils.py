@@ -87,8 +87,12 @@ def hours_to_iso8601(hours: float) -> str:
     return f"PT{rem_minutes}M"
 
 
-def iso8601_to_hours(duration: str | None, hours_per_workday: float = 8.0) -> float:
-    """Parse an ISO-8601 duration string (PnDTnHnMnS) into hours."""
+def iso8601_to_hours(duration: str | None, hours_per_workday: float = 24.0) -> float:
+    """Parse an ISO-8601 duration string (PnDTnHnMnS) into hours.
+
+    OpenProject 18 serializes ``estimatedTime`` using 24-hour ISO-8601 calendar days
+    (e.g., 40 hours as ``P1DT16H`` and 48 hours as ``P2D``).
+    """
     if hours_per_workday <= 0:
         raise ValueError("hours_per_workday must be > 0.")
     if duration is None:

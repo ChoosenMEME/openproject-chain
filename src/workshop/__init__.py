@@ -27,6 +27,7 @@ from openproject_chain.client_web.apply_plan import apply_approved_plan
 from openproject_chain.clients.llm_factory import create_chat_model, create_structured_chat_model
 from openproject_chain.clients.openproject_mcp import OpenProjectMCPClient
 from openproject_chain.config import ClientSettings
+from openproject_chain.domain.calendar_utils import hours_to_days
 from openproject_chain.domain.plan_validator import validate_project_plan
 from openproject_chain.schemas.feedback import CommentSummary, ProjectContext
 from openproject_chain.schemas.planning import (
@@ -237,15 +238,18 @@ def _structured(schema: type[BaseModel], prompt: str) -> Any:
 
 def _compact_context_summary(context: ProjectContext) -> str:
     """Build a compact prompt summary of closed/open work packages and comments."""
+    hours_per_workday = float(os.environ.get("WORKSHOP_HOURS_PER_WORKDAY", "8.0"))
     closed_lines = [
         f"- {wp.ref_id or f'WP-{wp.id}'} (id={wp.id}, type={wp.work_package_type}, "
-        f"title={wp.title!r}, effort={wp.estimated_hours}h)"
+        f"title={wp.title!r}, "
+        f"effort_days={round(hours_to_days(wp.estimated_hours, hours_per_workday), 2)} AT)"
         for wp in context.work_packages
         if wp.is_closed
     ]
     open_lines = [
         f"- {wp.ref_id or f'WP-{wp.id}'} (id={wp.id}, type={wp.work_package_type}, "
-        f"status={wp.status}, title={wp.title!r}, effort={wp.estimated_hours}h)"
+        f"status={wp.status}, title={wp.title!r}, "
+        f"effort_days={round(hours_to_days(wp.estimated_hours, hours_per_workday), 2)} AT)"
         for wp in context.work_packages
         if not wp.is_closed
     ]
@@ -266,10 +270,14 @@ def _compact_context_summary(context: ProjectContext) -> str:
 
 def _planning_rules_instruction() -> str:
     budget = os.environ.get("WORKSHOP_REMAINING_WORKDAYS", "30")
+    hours_per_day = os.environ.get("WORKSHOP_HOURS_PER_WORKDAY", "8.0")
     return (
         "Plane eine realistische alternative Forschungsmethode OHNE neue Interviews "
         "(z. B. Dokumenten-/Inhaltsanalyse, Fallstudie, Sekundärdatenanalyse) und passe die "
-        "Forschungsfrage an. Halte zwingend alle 8 Planungsregeln ein:\n"
+        "Forschungsfrage an.\n"
+        f"WICHTIG: Alle effort_days-Werte sind in Arbeitstagen (AT, 1 AT = {hours_per_day} "
+        "Stunden) anzugeben – niemals in Stunden!\n"
+        "Halte zwingend alle 8 Planungsregeln ein:\n"
         "1. Alle geschlossenen Arbeitspakete: action='keep' und exakt derselbe title.\n"
         "2. Alle ref_id in depends_on müssen existieren und dürfen NICHT action='cancel' haben.\n"
         "3. Keine Zyklen in depends_on.\n"

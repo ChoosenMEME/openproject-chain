@@ -15,6 +15,28 @@
 {% if not is_unlocked %}
 <div class="opc-banner warning" role="status">Wartet auf Freischaltung durch Dozenten.</div>
 {% else %}
+<section class="ds-card ds-stack" aria-label="Aufgabenstellung">
+  <div class="ds-row" style="justify-content: space-between;">
+    <h2>Aufgabenstellung</h2>
+    <span class="ds-status">{{ task_details.mode_note }}</span>
+  </div>
+  <p>{{ task_details.summary }}</p>
+  <div class="opc-grid-2">
+    <div>
+      <h3>Was du in der Datei ergänzt</h3>
+      <ul>
+        {% for step in task_details.steps %}<li>{{ step }}</li>{% endfor %}
+      </ul>
+    </div>
+    <div>
+      <h3>Was beim Ausführen geprüft wird</h3>
+      <ul>
+        {% for chk in task_details.checks %}<li>{{ chk }}</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+</section>
+
 <div class="task-workspace-grid">
 <section class="ds-card ds-stack">
   <h2>Deine Python-Datei</h2>
@@ -35,6 +57,15 @@
       <input type="hidden" name="confirm" value="reset">
       <button type="submit" class="ds-btn ds-btn-danger">Auf Starter zurücksetzen</button>
     </form>
+  </div>
+  <div id="task-progress" class="task-progress ds-stack" role="status" aria-live="polite" hidden>
+    <div class="ds-row" style="justify-content: space-between;">
+      <strong id="task-progress-label">Ausführung läuft …</strong>
+      <small id="task-progress-elapsed">0 s</small>
+    </div>
+    <div class="task-progress-track" aria-hidden="true">
+      <div class="task-progress-bar"></div>
+    </div>
   </div>
 </section>
 
@@ -172,6 +203,9 @@
   const code = document.getElementById('task-code');
   const runForm = document.getElementById('task-run-form');
   const errorBanner = document.getElementById('task-error');
+  const progressBox = document.getElementById('task-progress');
+  const progressLabel = document.getElementById('task-progress-label');
+  const progressElapsed = document.getElementById('task-progress-elapsed');
   let currentHash = {{ code_hash | tojson }};
   let running = false;
   function showError(message) {
@@ -215,6 +249,18 @@
     const runLabel = runButton ? runButton.querySelector('[data-run-label]') : null;
     if (runButton) runButton.disabled = true;
     if (runLabel) runLabel.textContent = 'Ausführung läuft …';
+    const startedAt = Date.now();
+    if (progressBox) progressBox.hidden = false;
+    if (progressLabel) progressLabel.textContent = 'Ausführung läuft …';
+    if (progressElapsed) progressElapsed.textContent = '0 s';
+    const timer = window.setInterval(() => {
+      const secs = Math.floor((Date.now() - startedAt) / 1000);
+      if (progressElapsed) progressElapsed.textContent = secs + ' s';
+      if (progressLabel) {
+        if (secs >= 20) progressLabel.textContent = 'Workflow arbeitet weiter – bitte kurz warten …';
+        else if (secs >= 5) progressLabel.textContent = 'LLM- und MCP-Aufrufe laufen …';
+      }
+    }, 500);
     try {
       const response = await fetch(runForm.action, {method: 'POST'});
       const contentType = response.headers.get('content-type') || '';
@@ -238,6 +284,8 @@
     } catch (_err) {
       showError('Netzwerkfehler beim Starten der Aufgabe. Bitte Verbindung zum lokalen Client prüfen.');
     } finally {
+      window.clearInterval(timer);
+      if (progressBox) progressBox.hidden = true;
       running = false;
       if (runButton) runButton.disabled = false;
       if (runLabel) runLabel.textContent = 'Ausführen';

@@ -81,8 +81,10 @@ def test_hours_to_iso8601_negative_raises() -> None:
         ("PT8H", 8.0),
         ("PT1H30M", 1.5),
         ("PT45M", 0.75),
-        ("P2D", 16.0),
-        ("P1DT4H", 12.0),
+        ("P2D", 48.0),
+        ("P1DT4H", 28.0),
+        ("P1DT8H", 32.0),
+        ("P1DT16H", 40.0),
         ("PT1800S", 0.5),
     ],
 )

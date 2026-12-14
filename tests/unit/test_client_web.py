@@ -469,6 +469,11 @@ def test_task_start_error_handling_and_button_state_recovery(
     task_page = tc.get("/tasks/1b")
     assert task_page.status_code == 200
     assert 'id="task-error" class="opc-banner danger" role="alert" hidden' in task_page.text
+    assert 'id="task-progress"' in task_page.text
+    assert "task-progress-bar" in task_page.text
+    assert "Aufgabenstellung" in task_page.text
+    assert "Was du in der Datei ergänzt" in task_page.text
+    assert "Was beim Ausführen geprüft wird" in task_page.text
     assert "data-run-label" in task_page.text
     assert 'id="task-stop"' in task_page.text
     assert "response.ok" in task_page.text

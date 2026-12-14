@@ -354,7 +354,17 @@ def test_generate_plan_uses_single_llm_call_and_respects_timeout_default(
                 {
                     "project_id": 42,
                     "project_name": "Test",
-                    "work_packages": [],
+                    "work_packages": [
+                        {
+                            "id": 1,
+                            "ref_id": "WP-01",
+                            "title": "Thema",
+                            "status": "Closed",
+                            "is_closed": True,
+                            "work_package_type": "Task",
+                            "estimated_hours": 40.0,
+                        }
+                    ],
                     "comments": [],
                 }
             )
@@ -363,3 +373,28 @@ def test_generate_plan_uses_single_llm_call_and_respects_timeout_default(
     assert calls == 1
     assert out["method"]["method_name"] == "Dokumentenanalyse"
     assert out["question"] == "Wie lassen sich Dokumente analysieren?"
+
+    from openproject_chain.schemas.feedback import ProjectContext
+
+    summary = workshop._compact_context_summary(
+        ProjectContext.model_validate(
+            {
+                "project_id": 42,
+                "project_name": "Test",
+                "work_packages": [
+                    {
+                        "id": 1,
+                        "ref_id": "WP-01",
+                        "title": "Thema",
+                        "status": "Closed",
+                        "is_closed": True,
+                        "work_package_type": "Task",
+                        "estimated_hours": 40.0,
+                    }
+                ],
+                "comments": [],
+            }
+        )
+    )
+    assert "effort_days=5.0 AT" in summary
+    assert "40.0h" not in summary

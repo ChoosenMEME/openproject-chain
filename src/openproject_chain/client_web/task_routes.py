@@ -55,6 +55,162 @@ TASK_INFO = {
     ),
 }
 
+TASK_DETAILS: dict[TaskId, dict[str, Any]] = {
+    "1A": {
+        "summary": (
+            "Du baust deinen ersten LangChain-Agenten mit create_agent(). Die Datumsberechnung "
+            "in days_until(deadline_iso), die MCP-Tools (get_mcp_tools) und der PROMPT sind in "
+            "workspace/task_1a.py bereits fertig vorbereitet."
+        ),
+        "steps": [
+            (
+                "Ergänze @tool und einen klaren Docstring (inkl. Datumsformat YYYY-MM-DD) "
+                "über days_until."
+            ),
+            (
+                "Erstelle den Agenten mit create_agent(model=get_llm(), "
+                "tools=[*mcp_tools, days_until], system_prompt=...)."
+            ),
+            'Starte den Agenten mit agent.invoke({"messages": [("user", PROMPT)]}).',
+        ],
+        "checks": [
+            "days_until ist als LangChain-BaseTool mit nicht-leerer description registriert.",
+            "create_agent wurde verwendet und liefert eine finale AIMessage.",
+            (
+                "Mindestens ein OpenProject-MCP-Aufruf (search_work_packages) war ohne "
+                "Tool-Fehler erfolgreich."
+            ),
+        ],
+        "mode_note": "Strikt lesend – in OpenProject werden keine Daten verändert.",
+    },
+    "1B": {
+        "summary": (
+            "Du wertest Betreuerkommentare strukturiert mit ChatPromptTemplate und einem "
+            "Pydantic-Schema aus. Die Kommentarschleife über project.get_comments() sowie "
+            "recommendation und priority sind bereits vorgegeben."
+        ),
+        "steps": [
+            (
+                "Ergänze im Modell Recommendation das Feld needs_scope_change: bool "
+                "mit Field(description=...)."
+            ),
+            (
+                "Erstelle prompt = ChatPromptTemplate.from_messages([...]) (inkl. Hinweis auf "
+                "scherzhafte Kommentare ohne Handlungsbedarf)."
+            ),
+            (
+                "Verbinde prompt | get_llm().with_structured_output(Recommendation) und rufe "
+                "chain.invoke(...) in der Schleife auf."
+            ),
+        ],
+        "checks": [
+            (
+                "Recommendation enthält recommendation (str), priority (hoch/mittel/niedrig) "
+                "und needs_scope_change (bool)."
+            ),
+            "ChatPromptTemplate wurde verwendet.",
+            (
+                "Jeder vorhandene Kommentar wird genau einmal mit gültiger Quelle "
+                "(source=comment) ausgewertet."
+            ),
+        ],
+        "mode_note": "Strikt lesend – in OpenProject werden keine Daten verändert.",
+    },
+    "2A": {
+        "summary": (
+            "Einstieg in LangGraph ohne Schleife: Nach einer Planänderungs-Eskalation "
+            "(Interviews fallen weg) erzeugt generate_plan einen Entwurf, den deine eigene "
+            "Node validate_node deterministisch prüft. PlanState (inkl. operator.add-Reducer) "
+            "und check_plan_rules() sind vorgegeben."
+        ),
+        "steps": [
+            (
+                'Gib in validate_node(state) das State-Delta mit "issues", "valid" und '
+                '"history" (als Liste) zurück.'
+            ),
+            (
+                'Erstelle StateGraph(PlanState) und registriere die Nodes "generate" '
+                '(generate_plan) und "validate" (validate_node).'
+            ),
+            (
+                'Verbinde START -> "generate" -> "validate" -> END und kompiliere zu '
+                "app = graph.compile()."
+            ),
+        ],
+        "checks": [
+            (
+                "PlanState.history nutzt Annotated[..., operator.add] und enthält mindestens "
+                "2 Verlaufseinträge."
+            ),
+            "Der Graph ist linear (ohne Zyklus) und führt generate -> validate aus.",
+            "Im Endzustand sind plan (nicht leer) und valid (bool) vorhanden.",
+        ],
+        "mode_note": "Strikt lesend – in OpenProject werden keine Daten verändert.",
+    },
+    "2B": {
+        "summary": (
+            "Erweitere den linearen Graphen um eine bedingte Korrekturschleife: Bei "
+            "Validierungsfehlern überarbeitet revise_plan den Entwurf so lange, bis er gültig "
+            "ist oder 4 Revisionen erreicht sind."
+        ),
+        "steps": [
+            (
+                'Implementiere decide(state): gib END zurück, wenn state["valid"] True oder '
+                'state["revisions"] >= 4; sonst "revise".'
+            ),
+            (
+                'Registriere die Node "revise" (revise_plan) und die Rückkante '
+                '"revise" -> "validate".'
+            ),
+            (
+                'Ergänze add_conditional_edges("validate", decide, ["revise", END]) und starte '
+                'mit config={"recursion_limit": 12}.'
+            ),
+        ],
+        "checks": [
+            ("Unit-Check auf decide(state) für valid=True, revisions=4 und revisions=1 besteht."),
+            (
+                "Der Graph enthält den Zyklus revise -> validate und die Conditional Edge "
+                "ab validate."
+            ),
+            "Keine GraphRecursionError und revisions <= 4 im Endzustand.",
+        ],
+        "mode_note": "Strikt lesend – in OpenProject werden keine Daten verändert.",
+    },
+    "2C": {
+        "summary": (
+            "Human-in-the-Loop mit LangGraph: Bevor ein gültiger Plan in OpenProject geschrieben "
+            "wird, pausiert der Graph an approval_node per interrupt(). Nach deiner Freigabe in "
+            "der Oberfläche setzt der Runner den gespeicherten Checkpoint fort."
+        ),
+        "steps": [
+            (
+                'Pausiere in approval_node(state) mit decision = interrupt({"question": ..., '
+                '"plan": state["plan"]}).'
+            ),
+            'Gib {"approved": bool(decision), "history": [...]} zurück.',
+            "Kompiliere den Graphen zwingend mit checkpointer=get_checkpointer() zu app.",
+        ],
+        "checks": [
+            (
+                "Phase 1 pausiert sauber am Checkpoint (__interrupt__) und zeigt die geplanten "
+                "Änderungen zur Prüfung."
+            ),
+            (
+                "Phase 2 setzt nach ausdrücklicher Freigabe in der Oberfläche mit "
+                "Command(resume=True) fort."
+            ),
+            (
+                "apply_plan_to_openproject prüft Projektstand und Berechtigungen erneut und "
+                "übernimmt die Änderungen."
+            ),
+        ],
+        "mode_note": (
+            "Schreibt erst nach deiner ausdrücklichen Freigabe in der Oberfläche nach OpenProject."
+        ),
+    },
+}
+
 
 def _task_id(value: str) -> TaskId:
     normalized = value.upper()
@@ -315,6 +471,7 @@ def register_task_routes(
                 "task_id": task_id,
                 "title": TASK_INFO[task_id][0],
                 "goal": TASK_INFO[task_id][1],
+                "task_details": TASK_DETAILS[task_id],
                 "is_unlocked": task_id in bootstrap.unlocked_tasks,
                 "relative_path": f"workspace/task_{task_id.lower()}.py",
                 "code": code,
