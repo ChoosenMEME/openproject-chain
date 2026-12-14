@@ -22,6 +22,7 @@ _markdown = MarkdownIt("commonmark", {"html": False})
 def render_markdown(value: str) -> Markup:
     return Markup(_markdown.render(value or ""))
 
+
 TASK_LABELS: dict[TaskId, str] = {
     "1A": "1A · MCP-Agent",
     "1B": "1B · Strukturierte Ausgaben",

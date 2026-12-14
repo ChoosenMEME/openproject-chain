@@ -105,6 +105,9 @@ button,input,select,textarea {font:inherit;} button {cursor:pointer;} :focus-vis
 /* Read-only participant code and output use the existing surface colors. */
 .task-code, .task-output { overflow: auto; padding: var(--s4); border-radius: var(--radius); background: var(--surface-alt); color: var(--text); white-space: pre; }
 .task-code { counter-reset: line; }
+.task-markdown { line-height: 1.6; overflow-wrap: anywhere; }
+.task-markdown > :first-child { margin-top: 0; }
+.task-markdown > :last-child { margin-bottom: 0; }
 .task-stale { opacity: .7; }
 .task-code-line { display: grid; grid-template-columns: 3rem 1fr; min-height: 1.4em; }
 .task-code-number { color: var(--muted-text); user-select: none; text-align: right; padding-right: var(--s4); }
