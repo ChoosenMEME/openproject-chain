@@ -239,17 +239,20 @@ def _structured(schema: type[BaseModel], prompt: str) -> Any:
 def _compact_context_summary(context: ProjectContext) -> str:
     """Build a compact prompt summary of closed/open work packages and comments."""
     hours_per_workday = float(os.environ.get("WORKSHOP_HOURS_PER_WORKDAY", "8.0"))
+    ref_by_id = {wp.id: (wp.ref_id or f"WP-{wp.id}") for wp in context.work_packages}
     closed_lines = [
-        f"- {wp.ref_id or f'WP-{wp.id}'} (id={wp.id}, type={wp.work_package_type}, "
+        f"- {wp.ref_id or f'WP-{wp.id}'} (openproject_id={wp.id}, type={wp.work_package_type}, "
         f"title={wp.title!r}, "
-        f"effort_days={round(hours_to_days(wp.estimated_hours, hours_per_workday), 2)} AT)"
+        f"effort_days={round(hours_to_days(wp.estimated_hours, hours_per_workday), 2)} AT, "
+        f"depends_on={[ref_by_id[d] for d in wp.depends_on_ids if d in ref_by_id]})"
         for wp in context.work_packages
         if wp.is_closed
     ]
     open_lines = [
-        f"- {wp.ref_id or f'WP-{wp.id}'} (id={wp.id}, type={wp.work_package_type}, "
+        f"- {wp.ref_id or f'WP-{wp.id}'} (openproject_id={wp.id}, type={wp.work_package_type}, "
         f"status={wp.status}, title={wp.title!r}, "
-        f"effort_days={round(hours_to_days(wp.estimated_hours, hours_per_workday), 2)} AT)"
+        f"effort_days={round(hours_to_days(wp.estimated_hours, hours_per_workday), 2)} AT, "
+        f"depends_on={[ref_by_id[d] for d in wp.depends_on_ids if d in ref_by_id]})"
         for wp in context.work_packages
         if not wp.is_closed
     ]
@@ -289,7 +292,15 @@ def _planning_rules_instruction() -> str:
         "'methodology', 'data_collection_analysis', 'discussion', 'writing_submission'.\n"
         "8. WP-05, WP-06 und WP-07 müssen explizit enthalten sein mit action='cancel' oder "
         "action='update' ohne Interview-Begriffe (kein 'interview', 'leitfaden', 'transkript', "
-        "'befragung' im Titel)."
+        "'befragung' im Titel).\n"
+        "9. openproject_id: Bei action='keep', 'update' und 'cancel' IMMER die exakte "
+        "openproject_id des jeweiligen Arbeitspakets aus dem Kontext übernehmen (niemals die "
+        "Projekt-ID oder eine fremde ID!). Bei action='create': openproject_id=null.\n"
+        "10. Bei action='keep' muss depends_on exakt unverändert aus dem Kontext übernommen "
+        "werden (wenn sich ein Vorgänger ändert oder entfällt, nutze action='update').\n"
+        "11. WP-10 ('Finale Abgabe Bachelorarbeit') ist der End-Meilenstein: KEIN anderes "
+        "Arbeitspaket darf WP-10 in depends_on referenzieren (z. B. WP-10 hängt von WP-09 ab, "
+        "nicht umgekehrt)."
     )
 
 

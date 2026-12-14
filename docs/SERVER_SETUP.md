@@ -153,7 +153,7 @@ Jedes Projekt steht genau einmal in dieser Datei. Die Arbeitspakete liegen separ
 
 Die `wp_ref` bleibt als technische Referenz in der AP-Beschreibung erhalten. Der sichtbare Titel (`wp_title`) enthält kein `[WP-XX]`-Präfix.
 
-Im Workshop ist `WP-11` der abgeschlossene Meilenstein **„Antrag eingereicht“** am 07.12.2026. `WP-12` bildet die Genehmigungswoche vom 08.12. bis 14.12.2026 ohne Arbeitsaufwand ab. `WP-13` prüft Datenzugang und Quellenlage; `WP-14` bis `WP-16` sind Kontrollmeilensteine für Methodik, Auswertung und Abgabefassung. Die CSV-Provisionierung setzt den Abgabemeilenstein `WP-10` auf den **08.02.2027** und ergänzt fehlende Termine bei bereits vorhandenen `WP-10` bis `WP-12` beim erneuten Lauf.
+Die personalisierten CSV-Projekte enthalten jeweils `WP-01` bis `WP-10`: `WP-01` bis `WP-03` sind abgeschlossen, `WP-05` bis `WP-07` bilden die Interviewplanung und -auswertung ab, und `WP-10` ist der Abgabemeilenstein am **08.02.2027**. Die Antragseinreichung am 07.12.2026 steht in `projects.csv` als `application_submitted_date`. Die allgemeine Stage-1-Vorlage ohne personalisierte CSV-Dateien enthält weiterhin 16 Arbeitspakete.
 
 ### Beispiel-Aufrufe
 

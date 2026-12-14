@@ -64,6 +64,118 @@ class PlanValidator:
         closed_by_ref = {
             wp.ref_id: wp for wp in context.work_packages if wp.is_closed and wp.ref_id is not None
         }
+        context_by_id = {wp.id: wp for wp in context.work_packages}
+        context_by_ref = {
+            wp.ref_id: wp for wp in context.work_packages if wp.ref_id is not None
+        }
+        ref_by_id = {
+            wp.id: wp.ref_id for wp in context.work_packages if wp.ref_id is not None
+        }
+        context_has_relations = any(wp.depends_on_ids for wp in context.work_packages)
+
+        seen_op_ids: dict[int, str] = {}
+        for wp in plan.work_packages:
+            if wp.openproject_id is not None:
+                prev_ref = seen_op_ids.get(wp.openproject_id)
+                if prev_ref is not None:
+                    issues.append(
+                        ValidationIssue(
+                            code="INVALID_OPENPROJECT_ID",
+                            message=(
+                                f"Duplicate openproject_id={wp.openproject_id} used on both "
+                                f"{prev_ref} and {wp.ref_id}."
+                            ),
+                            affected_refs=[prev_ref, wp.ref_id],
+                        )
+                    )
+                else:
+                    seen_op_ids[wp.openproject_id] = wp.ref_id
+
+            if wp.action == "create":
+                if wp.openproject_id is not None:
+                    issues.append(
+                        ValidationIssue(
+                            code="INVALID_OPENPROJECT_ID",
+                            message=(
+                                f"Work package {wp.ref_id} with action='create' must have "
+                                "openproject_id=None."
+                            ),
+                            affected_refs=[wp.ref_id],
+                        )
+                    )
+                if wp.ref_id in context_by_ref:
+                    issues.append(
+                        ValidationIssue(
+                            code="INVALID_OPENPROJECT_ID",
+                            message=(
+                                f"Work package {wp.ref_id} already exists in the project; "
+                                "use action='update' or action='keep'."
+                            ),
+                            affected_refs=[wp.ref_id],
+                        )
+                    )
+            else:
+                ctx_wp = context_by_ref.get(wp.ref_id)
+                if ctx_wp is not None:
+                    if wp.openproject_id is not None and wp.openproject_id != ctx_wp.id:
+                        issues.append(
+                            ValidationIssue(
+                                code="INVALID_OPENPROJECT_ID",
+                                message=(
+                                    f"Work package {wp.ref_id} has wrong "
+                                    f"openproject_id={wp.openproject_id}; expected {ctx_wp.id}."
+                                ),
+                                affected_refs=[wp.ref_id],
+                            )
+                        )
+                    elif wp.action in {"update", "cancel"} and wp.openproject_id is None:
+                        issues.append(
+                            ValidationIssue(
+                                code="INVALID_OPENPROJECT_ID",
+                                message=(
+                                    f"Work package {wp.ref_id} with action={wp.action!r} "
+                                    f"must set openproject_id={ctx_wp.id}."
+                                ),
+                                affected_refs=[wp.ref_id],
+                            )
+                        )
+                elif wp.openproject_id is None or wp.openproject_id not in context_by_id:
+                    issues.append(
+                        ValidationIssue(
+                            code="INVALID_OPENPROJECT_ID",
+                            message=(
+                                f"Work package {wp.ref_id} with action={wp.action!r} does not "
+                                "match any existing work package in the project."
+                            ),
+                            affected_refs=[wp.ref_id],
+                        )
+                    )
+
+            if wp.action == "keep" and context_has_relations:
+                keep_ctx = context_by_ref.get(wp.ref_id) or (
+                    context_by_id.get(wp.openproject_id)
+                    if wp.openproject_id is not None
+                    else None
+                )
+                if keep_ctx is not None:
+                    expected_deps = {
+                        ref_by_id[dep_id]
+                        for dep_id in keep_ctx.depends_on_ids
+                        if dep_id in ref_by_id
+                    }
+                    if set(wp.depends_on) != expected_deps:
+                        issues.append(
+                            ValidationIssue(
+                                code="KEEP_WP_MODIFIED",
+                                message=(
+                                    f"Work package {wp.ref_id} has action='keep' but changed "
+                                    f"depends_on from {sorted(expected_deps)} to "
+                                    f"{sorted(set(wp.depends_on))}. Keep the original "
+                                    "dependencies or use action='update'."
+                                ),
+                                affected_refs=[wp.ref_id],
+                            )
+                        )
 
         plan_by_ref: dict[str, PlannedWorkPackage] = {}
         duplicate_refs: list[str] = []
@@ -240,6 +352,18 @@ class PlanValidator:
                             f"exceeds deadline ({self.deadline_date})."
                         ),
                         affected_refs=[ms.ref_id],
+                    )
+                )
+        for wp in active_open_wps:
+            if "WP-10" in wp.depends_on:
+                issues.append(
+                    ValidationIssue(
+                        code="MISSING_OR_LATE_MILESTONE",
+                        message=(
+                            f"Work package {wp.ref_id} must not depend on submission Milestone "
+                            "WP-10 (WP-10 must be the final milestone)."
+                        ),
+                        affected_refs=[wp.ref_id, "WP-10"],
                     )
                 )
 

@@ -351,3 +351,56 @@ def test_rule_8_orphaned_interview_wp_title_only_and_explicit_presence() -> None
 def test_plan_validator_invalid_workdays_raises() -> None:
     with pytest.raises(ValueError):
         PlanValidator(remaining_workdays=0)
+
+
+def test_validator_rejects_wrong_or_duplicate_openproject_ids() -> None:
+    # All WPs given openproject_id=24 (project ID instead of each WP's ID)
+    plan_dup = _valid_plan()
+    for wp in plan_dup.work_packages:
+        wp.openproject_id = 24
+    report_dup = validate_project_plan(plan_dup, _scenario_context())
+    assert report_dup.is_valid is False
+    assert any(i.code == "INVALID_OPENPROJECT_ID" for i in report_dup.issues)
+
+    # action="update" missing openproject_id
+    plan_missing_id = _valid_plan()
+    plan_missing_id.work_packages[3].openproject_id = None
+    report_missing = validate_project_plan(plan_missing_id, _scenario_context())
+    assert report_missing.is_valid is False
+    assert any(i.code == "INVALID_OPENPROJECT_ID" for i in report_missing.issues)
+
+    # action="create" with non-null openproject_id
+    plan_create_id = _valid_plan()
+    plan_create_id.work_packages.append(
+        PlannedWorkPackage(
+            ref_id="WP-99",
+            openproject_id=999,
+            title="Neues AP",
+            action="create",
+            effort_days=1.0,
+            depends_on=["WP-04"],
+            phase="methodology",
+        )
+    )
+    report_create = validate_project_plan(plan_create_id, _scenario_context())
+    assert report_create.is_valid is False
+    assert any(i.code == "INVALID_OPENPROJECT_ID" for i in report_create.issues)
+
+
+def test_validator_rejects_flipped_wp10_dependency_and_modified_keep_dependencies() -> None:
+    # Flipped dependency: WP-09 depends on WP-10 instead of WP-10 depending on WP-09
+    plan_flipped = _valid_plan()
+    plan_flipped.work_packages[8].depends_on = ["WP-10"]
+    plan_flipped.work_packages[9].depends_on = ["WP-08"]
+    report_flipped = validate_project_plan(plan_flipped, _scenario_context())
+    assert report_flipped.is_valid is False
+    assert any(i.code == "MISSING_OR_LATE_MILESTONE" for i in report_flipped.issues)
+
+    # Context with explicit relations: action="keep" must not alter depends_on
+    ctx = _scenario_context()
+    ctx.work_packages[7].depends_on_ids = [107]  # WP-08 depends on WP-07
+    plan_keep_changed = _valid_plan()
+    plan_keep_changed.work_packages[7].depends_on = ["WP-05"]  # changed while action="keep"
+    report_keep = validate_project_plan(plan_keep_changed, ctx)
+    assert report_keep.is_valid is False
+    assert any(i.code == "KEEP_WP_MODIFIED" for i in report_keep.issues)

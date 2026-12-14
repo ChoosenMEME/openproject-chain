@@ -397,4 +397,6 @@ def test_generate_plan_uses_single_llm_call_and_respects_timeout_default(
         )
     )
     assert "effort_days=5.0 AT" in summary
+    assert "openproject_id=1" in summary
+    assert "depends_on=[]" in summary
     assert "40.0h" not in summary
