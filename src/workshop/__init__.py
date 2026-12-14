@@ -250,8 +250,7 @@ def _compact_context_summary(context: ProjectContext) -> str:
         if not wp.is_closed
     ]
     comment_lines = [
-        f"- [WP {c.work_package_id} ({c.work_package_title})] {c.body}"
-        for c in context.comments
+        f"- [WP {c.work_package_id} ({c.work_package_title})] {c.body}" for c in context.comments
     ]
     return (
         f"Projekt: {context.project_name} (ID {context.project_id})\n"
@@ -315,10 +314,7 @@ def initial_state() -> PlanState:
 def generate_plan(state: PlanState) -> dict[str, Any]:
     """Generate an alternative method, research question, and initial project plan."""
     context = _parse_context(state.get("context"))
-    prompt = (
-        f"{_planning_rules_instruction()}\n\n"
-        f"{_compact_context_summary(context)}"
-    )
+    prompt = f"{_planning_rules_instruction()}\n\n{_compact_context_summary(context)}"
     plan = ProjectPlan.model_validate(_structured(ProjectPlan, prompt))
     _event("method", plan.selected_method)
     _event("question", plan.adjusted_research_question)
@@ -328,9 +324,7 @@ def generate_plan(state: PlanState) -> dict[str, Any]:
         "method": plan.selected_method.model_dump(mode="json"),
         "question": plan.adjusted_research_question,
         "plan": plan.model_dump(mode="json"),
-        "history": [
-            f"generate: Methode '{plan.selected_method.method_name}' & Entwurf erstellt"
-        ],
+        "history": [f"generate: Methode '{plan.selected_method.method_name}' & Entwurf erstellt"],
     }
 
 

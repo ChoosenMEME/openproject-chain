@@ -87,6 +87,12 @@ Vor jedem Commit ausführen:
 
 ```bash
 uv run ruff check src tests
+uv run ruff check --fix .
+uv run ruff format .
+uv run ruff check .
+uv run ruff format --check .
 uv run mypy src
+uv run mypy src tests
 uv run pytest tests/unit tests/integration -q
+
 ```
