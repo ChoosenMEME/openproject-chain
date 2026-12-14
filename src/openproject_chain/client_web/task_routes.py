@@ -67,7 +67,18 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
             (event.get("data") for event in events if event.get("kind") == "agent_result"),
             {},
         )
-        return "Erfolgreich abgeschlossen" if agent.get("tool_calls_log") else "Teilweise korrekt"
+        calls = agent.get("tool_calls_log", [])
+        has_packages = any(
+            call.get("tool_name") == "search_work_packages"
+            and isinstance(call.get("result_data"), list)
+            and bool(call["result_data"])
+            for call in calls
+        )
+        return (
+            "Erfolgreich abgeschlossen"
+            if has_packages and not any(call.get("error") for call in calls)
+            else "Teilweise korrekt"
+        )
     if task_id == "1B":
         if not any(event.get("kind") == "project_context" for event in events):
             return "Teilweise korrekt"

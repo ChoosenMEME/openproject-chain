@@ -49,12 +49,14 @@ class _FakeSession:
     def __init__(self, tools: list[_FakeTool]) -> None:
         self._tools = tools
         self.called_tools: list[str] = []
+        self.called_arguments: list[dict[str, Any]] = []
 
     async def list_tools(self) -> _FakeListToolsResult:
         return _FakeListToolsResult(tools=self._tools)
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> _FakeCallToolResult:
         self.called_tools.append(name)
+        self.called_arguments.append(arguments)
         payload = {"tool": name, "args": arguments, "items": [{"id": 104, "subject": "WP-04"}]}
         return _FakeCallToolResult(content=[_FakeTextContent(text=json.dumps(payload))])
 
@@ -200,7 +202,10 @@ async def test_run_task1a_tool_loop_blocks_rogue_write_and_saves_artifact(
                                     id="tc-1",
                                     function=_FakeFn(
                                         name="search_work_packages",
-                                        arguments='{"project_id": 42}',
+                                        arguments=(
+                                            '{"project_id": 42, '
+                                            '"filters": [{"subject": "Bachelorarbeit"}]}'
+                                        ),
                                     ),
                                 ),
                                 _FakeToolCall(
@@ -238,6 +243,13 @@ async def test_run_task1a_tool_loop_blocks_rogue_write_and_saves_artifact(
 
     # Rogue write call was NEVER dispatched to MCP
     assert fake_session.called_tools == ["search_work_packages"]
+    assert fake_session.called_arguments[0] == {
+        "project_id": 42,
+        "expanded": True,
+        "page_size": 100,
+        "offset": 1,
+    }
+    assert result.tool_calls_log[0].arguments == {"project_id": 42}
     assert len(result.tool_calls_log) == 2
     assert result.tool_calls_log[1].error is not None
     assert "Blocked non-read-only tool" in result.tool_calls_log[1].error
@@ -323,6 +335,6 @@ async def test_scoped_agent_overrides_project_and_blocks_foreign_comments(
         save_artifact=False,
     )
     assert result.tool_calls_log[0].arguments["project_id"] == 42
-    assert session.called_tools == ["search_work_packages"]
+    assert session.called_tools == []
     error = result.tool_calls_log[1].error
     assert error is not None and "zugewiesenen Projekt" in error

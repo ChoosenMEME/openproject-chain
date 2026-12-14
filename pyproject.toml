@@ -50,6 +50,7 @@ line-length = 100
 src = ["src", "tests"]
 extend-exclude = [
     ".test-tmp",
+    ".tmp",
 ]
 
 [tool.ruff.lint]

@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from openproject_chain.client_web.execution import TaskExecutor
+from openproject_chain.client_web.execution import TaskExecution, TaskExecutor
+from openproject_chain.client_web.task_routes import _check_result
 from openproject_chain.client_web.workspace import ParticipantWorkspace
 from openproject_chain.config import ClientSettings
 from openproject_chain.schemas.api import (
@@ -38,6 +39,29 @@ def _bootstrap() -> ClientBootstrapResponse:
         ),
         unlocked_tasks=["1B"],
     )
+
+
+def test_task1a_requires_project_packages_without_tool_errors() -> None:
+    result = TaskExecution(task_id="1A", code_hash="test", status="completed")
+    result.events = [
+        {
+            "kind": "agent_result",
+            "data": {
+                "tool_calls_log": [
+                    {"tool_name": "search_work_packages", "result_data": [], "error": None},
+                ]
+            },
+        }
+    ]
+    assert _check_result("1A", result) == "Teilweise korrekt"
+
+    result.events[0]["data"]["tool_calls_log"][0]["result_data"] = [{"id": 104}]
+    assert _check_result("1A", result) == "Erfolgreich abgeschlossen"
+
+    result.events[0]["data"]["tool_calls_log"].append(
+        {"tool_name": "list_work_package_comments", "error": "Nicht gefunden"}
+    )
+    assert _check_result("1A", result) == "Teilweise korrekt"
 
 
 @pytest.mark.asyncio

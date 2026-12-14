@@ -79,7 +79,7 @@
     <h3>Antwort des MCP-Agenten</h3><p>{{ agent.raw_text }}</p>
     <p>Verfügbare Tools: {{ agent.available_tools|join(', ') }} · Aufrufe: {{ agent.tool_calls_log|length }} · Tokens: {{ agent.token_usage.total_tokens }}</p>
     <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Reihenfolge</th><th>MCP-Tool</th><th>Projektdaten</th></tr></thead><tbody>
-    {% for call in agent.tool_calls_log %}<tr><td>{{ loop.index }}</td><td>{{ call.tool_name }}</td><td><details><summary>Daten anzeigen</summary><pre class="task-output">{{ call.result_data|tojson(indent=2) }}</pre></details></td></tr>{% endfor %}
+    {% for call in agent.tool_calls_log %}<tr><td>{{ loop.index }}</td><td>{{ call.tool_name }}</td><td>{% if call.error %}<strong>Fehler: {{ call.error }}</strong>{% else %}<details><summary>Daten anzeigen</summary><pre class="task-output">{{ call.result_data|tojson(indent=2) }}</pre></details>{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
     {% endif %}
   {% elif task_id == '1B' %}

@@ -19,6 +19,9 @@ READ_ONLY_TOOL_PREFIXES: tuple[str, ...] = ("search_", "list_", "get_")
 TASK1A_SYSTEM_PROMPT = (
     "Du bist ein präziser Projektmanagement-Assistent. Analysiere das zugewiesene "
     "OpenProject-Projekt ausschließlich mit den bereitgestellten Lese-Tools. "
+    "Rufe zuerst alle Arbeitspakete des Projekts ohne Titel- oder Textfilter ab. "
+    "Das individuelle Thema steht möglicherweise nur im Projektnamen oder in Beschreibungen. "
+    "Nutze für Kommentare ausschließlich IDs aus der abgerufenen Paketliste. "
     "Lies alle Arbeitspakete und Betreuerkommentare vollständig aus, fasse den aktuellen "
     "Projektstand zusammen und benenne konkret, welche Änderungen erforderlich sind."
 )
@@ -136,6 +139,7 @@ async def run_task1a(
     usage_acc = TokenUsage()
     raw_text = ""
     iterations_used = 0
+    known_work_packages: list[dict[str, Any]] | None = None
 
     for iteration in range(1, max_iterations + 1):
         iterations_used = iteration
@@ -210,16 +214,23 @@ async def run_task1a(
                 continue
 
             try:
-                if allowed_tool_names is not None and tool_name == "search_work_packages":
-                    parsed_args["project_id"] = project_id
-                if allowed_tool_names is not None and tool_name == "list_work_package_comments":
+                if tool_name == "search_work_packages":
+                    # Task 1A is a project overview. Model-selected title filters
+                    # silently hide CSV-provisioned projects with individual topics.
+                    parsed_args = {"project_id": project_id}
+                    known_work_packages = await mcp_client.search_work_packages(project_id)
+                    tool_output = known_work_packages
+                elif tool_name == "list_work_package_comments":
                     wp_id = parsed_args.get("work_package_id")
                     if not isinstance(wp_id, int):
                         raise ValueError("Eine gültige Arbeitspaket-ID ist erforderlich.")
-                    known = await mcp_client.search_work_packages(project_id)
-                    if wp_id not in {wp.get("id") for wp in known}:
+                    if known_work_packages is None:
+                        known_work_packages = await mcp_client.search_work_packages(project_id)
+                    if wp_id not in {wp.get("id") for wp in known_work_packages}:
                         raise PermissionError("Arbeitspaket gehört nicht zum zugewiesenen Projekt.")
-                tool_output = await mcp_client.call_tool(tool_name, parsed_args, is_write=False)
+                    tool_output = await mcp_client.list_work_package_comments(wp_id)
+                else:
+                    tool_output = await mcp_client.call_tool(tool_name, parsed_args, is_write=False)
                 serialized_output = json.dumps(tool_output, ensure_ascii=False, default=str)
                 tool_calls_log.append(
                     ToolCallLogEntry(
