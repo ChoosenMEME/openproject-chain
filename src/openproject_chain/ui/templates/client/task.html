@@ -30,9 +30,6 @@
       <button type="submit" class="ds-btn ds-btn-primary">{{ icon('play') }} Ausführen</button>
     </form>
     <button type="button" class="ds-btn" id="task-stop">Stoppen</button>
-    {% if task_id in ('1B', '2A', '2B') %}
-    <label><input type="checkbox" id="task-auto-run" checked> Nach dem ersten Start bei Änderungen erneut ausführen</label>
-    {% endif %}
     {% if task_id != '1A' %}
     <form method="post" action="/tasks/{{ task_id.lower() }}/reset" onsubmit="return confirm('Eigene Änderungen an {{ relative_path }} wirklich verwerfen?')">
       <input type="hidden" name="confirm" value="reset">
@@ -76,7 +73,7 @@
     {% set agents = result.events|selectattr('kind', 'equalto', 'agent_result')|list %}
     {% if agents %}
     {% set agent = agents[0].data %}
-    <h3>Antwort des MCP-Agenten</h3><p>{{ agent.raw_text }}</p>
+    <h3>Antwort des MCP-Agenten</h3><div class="task-markdown">{{ agent.raw_text|render_markdown }}</div>
     <p>Verfügbare Tools: {{ agent.available_tools|join(', ') }} · Aufrufe: {{ agent.tool_calls_log|length }} · Tokens: {{ agent.token_usage.total_tokens }}</p>
     <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Reihenfolge</th><th>MCP-Tool</th><th>Projektdaten</th></tr></thead><tbody>
     {% for call in agent.tool_calls_log %}<tr><td>{{ loop.index }}</td><td>{{ call.tool_name }}</td><td>{% if call.error %}<strong>Fehler: {{ call.error }}</strong>{% else %}<details><summary>Daten anzeigen</summary><pre class="task-output">{{ call.result_data|tojson(indent=2) }}</pre></details>{% endif %}</td></tr>{% endfor %}
@@ -146,15 +143,8 @@
   const task = {{ task_id.lower() | tojson }};
   const code = document.getElementById('task-code');
   const runForm = document.getElementById('task-run-form');
-  const auto = document.getElementById('task-auto-run');
-  if (auto) {
-    auto.checked = localStorage.getItem('auto-run-' + task) !== 'false';
-    auto.addEventListener('change', () => localStorage.setItem('auto-run-' + task, String(auto.checked)));
-  }
   let currentHash = {{ code_hash | tojson }};
-  let started = sessionStorage.getItem('started-' + task) === '1';
   let running = false;
-  let timer;
   function renderCode(source) {
     code.replaceChildren();
     source.split('\n').forEach((line, index) => {
@@ -184,9 +174,7 @@
     const runButton = runForm.querySelector('button');
     runButton.disabled = true;
     runButton.textContent = 'Ausführung läuft …';
-    started = true;
-    sessionStorage.setItem('started-' + task, '1');
-    try { await fetch(runForm.action, {method: 'POST'}); window.location.reload(); }
+    try { await fetch(runForm.action, {method: 'POST'}); window.location.assign('/tasks/' + task); }
     finally { running = false; runButton.disabled = false; runButton.textContent = 'Ausführen'; }
   }
   runForm.addEventListener('submit', event => { event.preventDefault(); run(); });
@@ -200,14 +188,7 @@
     document.getElementById('code-modified').textContent = new Date(update.modified * 1000).toLocaleString('de-DE');
     const result = document.getElementById('task-result');
     if (result) result.classList.add('task-stale');
-    if (auto && auto.checked && started) {
-      clearTimeout(timer);
-      timer = setTimeout(run, 600);
-    }
   });
-  if (auto && auto.checked && started && document.getElementById('task-result')?.classList.contains('task-stale')) {
-    setTimeout(run, 600);
-  }
 })();
 </script>
 {% endif %}

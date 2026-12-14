@@ -341,7 +341,7 @@ def register_task_routes(
                     summary=check,
                 ),
             )
-        return await page(request, task_id)
+        return RedirectResponse(url=f"/tasks/{task_id.lower()}", status_code=303)
 
     @app.post("/tasks/2c/decision", response_class=HTMLResponse)
     async def decide_2c(request: Request, decision: str = Form(...)) -> Response:
@@ -399,7 +399,7 @@ def register_task_routes(
                             summary="Freigabe abgelehnt",
                         ),
                     )
-                return await page(request, "2C")
+                return RedirectResponse(url="/tasks/2c", status_code=303)
             if final.get("approved") is not True:
                 return await page(request, "2C", "Der Workflow hat keine Freigabe bestätigt.")
             pending["approved"] = True
@@ -439,7 +439,7 @@ def register_task_routes(
                     summary="Änderungen bestätigt und angewendet",
                 ),
             )
-        return await page(request, "2C")
+        return RedirectResponse(url="/tasks/2c", status_code=303)
 
     @app.post("/tasks/{task}/stop")
     async def stop_task(task: str) -> dict[str, bool]:
@@ -461,7 +461,7 @@ def register_task_routes(
         workspace.reset(task_id)
         if task_id == "2C":
             pending_path(session.participant_id).unlink(missing_ok=True)
-        return await page(request, task_id)
+        return RedirectResponse(url=f"/tasks/{task_id.lower()}", status_code=303)
 
     @app.post("/tasks/{task}/hint/{number}", response_class=HTMLResponse)
     async def unlock_hint(request: Request, task: str, number: int) -> Response:
@@ -475,7 +475,7 @@ def register_task_routes(
             await server.unlock_task_help(session.session_token, task_id, hint_number=number)
         except (WorkshopServerError, httpx.HTTPError) as exc:
             return await page(request, task_id, str(exc))
-        return await page(request, task_id)
+        return RedirectResponse(url=f"/tasks/{task_id.lower()}", status_code=303)
 
     @app.post("/tasks/{task}/solution", response_class=HTMLResponse)
     async def unlock_solution(request: Request, task: str, confirm: str = Form("")) -> Response:
@@ -491,4 +491,4 @@ def register_task_routes(
             await server.unlock_task_help(session.session_token, task_id)
         except (WorkshopServerError, httpx.HTTPError) as exc:
             return await page(request, task_id, str(exc))
-        return await page(request, task_id)
+        return RedirectResponse(url=f"/tasks/{task_id.lower()}", status_code=303)

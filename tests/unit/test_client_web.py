@@ -145,11 +145,14 @@ def test_client_web_full_workshop_flow_and_offline_fallback(tmp_path: Path) -> N
     source.write_text("print('aus Teilnehmerdatei')\n", encoding="utf-8")
     page_1b = tc.get("/tasks/1b")
     assert "aus Teilnehmerdatei" in page_1b.text
-    r1b = tc.post("/tasks/1b/run")
-    assert r1b.status_code == 200
+    r1b = tc.post("/tasks/1b/run", follow_redirects=False)
+    assert r1b.status_code == 303
+    assert r1b.headers["location"] == "/tasks/1b"
+    r1b = tc.get(r1b.headers["location"])
     assert "aus Teilnehmerdatei" in r1b.text
     assert "Teilweise korrekt" in r1b.text
     assert "ada-personal-secret" not in r1b.text
+    assert source.read_text(encoding="utf-8") == "print('aus Teilnehmerdatei')\n"
     assert "workspace/task_2a.py" in tc.get("/tasks/2a").text
     assert "workspace/task_2b.py" in tc.get("/tasks/2b").text
     assert "workspace/task_2c.py" in tc.get("/tasks/2c").text

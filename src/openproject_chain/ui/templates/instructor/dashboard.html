@@ -358,7 +358,7 @@
 <script>
 const progressEvents = new EventSource('/api/v1/instructor/events');
 progressEvents.addEventListener('progress_updated', () => {
-  if (!document.querySelector('dialog[open]')) window.location.reload();
+  if (!document.querySelector('dialog[open]')) window.location.assign('/instructor');
 });
 </script>
 {% endblock %}

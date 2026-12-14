@@ -100,7 +100,7 @@ docker compose -f compose.yml up -d
 
 ### Aufgaben bearbeiten
 
-Beim ersten Start werden `workspace/task_1a.py` bis `workspace/task_2c.py` angelegt. Vorhandene Dateien werden nicht überschrieben. Öffne die auf der Aufgabenseite angezeigte Datei in deinem lokalen Projektordner, ergänze die TODOs und speichere sie. Die schreibgeschützte Codeansicht aktualisiert sich automatisch. Nach dem ersten bewussten Start können 1B, 2A und 2B bei weiteren Speicherungen automatisch neu ausgeführt werden. Mit „Auf Starter zurücksetzen“ werden eigene Änderungen erst nach Bestätigung verworfen. Den Workspace-Pfad kannst du mit `WORKSPACE_DIR` anpassen.
+Beim ersten Start werden `workspace/task_1a.py` bis `workspace/task_2c.py` angelegt. Vorhandene Dateien werden nicht überschrieben. Öffne die auf der Aufgabenseite angezeigte Datei in deinem lokalen Projektordner, ergänze die TODOs und speichere sie. Die schreibgeschützte Codeansicht aktualisiert sich automatisch. Zum Ausführen der gespeicherten Datei klicke auf „Ausführen“. Mit „Auf Starter zurücksetzen“ werden eigene Änderungen erst nach Bestätigung verworfen. Den Workspace-Pfad kannst du mit `WORKSPACE_DIR` anpassen.
 
 Die Image-Compose-Datei zieht bei jedem Start `ghcr.io/choosenmeme/openproject-chain-client:latest`. Für einen lokalen Build aus dem Repository verwenden Sie stattdessen `docker compose -f docker/docker-compose.client.yml up -d --build`.
 
