@@ -249,8 +249,7 @@ def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Pat
     assert reassignment.status_code == 409
     assert db.get_participant_by_id(second.json()["id"]).project_id == 43  # type: ignore[union-attr]
     assert (
-        client.delete(f"/api/v1/instructor/participants/{second.json()['id']}").status_code
-        == 200
+        client.delete(f"/api/v1/instructor/participants/{second.json()['id']}").status_code == 200
     )
 
     # Reset session revokes the token; the name alone never restores the profile.

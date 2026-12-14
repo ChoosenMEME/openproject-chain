@@ -322,10 +322,13 @@ def test_server_restricts_assignment_to_known_unclaimed_course_projects(tmp_path
 
 def test_admin_assignment_cannot_be_claimed_by_another_client(tmp_path: Any) -> None:
     client, db, _ = _make_test_client(tmp_path)
-    assert client.post(
-        "/api/v1/instructor/login",
-        json={"username": "instructor", "password": "super-secret-pw"},
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/instructor/login",
+            json={"username": "instructor", "password": "super-secret-pw"},
+        ).status_code
+        == 200
+    )
     assigned = client.post(
         "/api/v1/instructor/participants",
         json={"display_name": "Prepared", "project_id": 101},

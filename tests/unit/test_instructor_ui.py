@@ -62,7 +62,7 @@ async def test_instructor_ui_login_crud_unlock_reset_session_seed_and_delete(
     assert 'class="ds-shell"' in good.text
     assert "Registrierung" not in good.text
     assert '<select id="create_project_id"' in good.text
-    assert 'Workshop 42 (ws-42, #42)' in good.text
+    assert "Workshop 42 (ws-42, #42)" in good.text
 
     # Create participant manually via UI form
     created = client.post(

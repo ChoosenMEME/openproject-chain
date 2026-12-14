@@ -266,9 +266,12 @@ class ServerDatabase:
         try:
             with contextlib.closing(self._connect()) as conn, conn:
                 conn.execute("BEGIN IMMEDIATE")
-                if project_id > 0 and conn.execute(
-                    "SELECT 1 FROM participants WHERE project_id = ? LIMIT 1", (project_id,)
-                ).fetchone():
+                if (
+                    project_id > 0
+                    and conn.execute(
+                        "SELECT 1 FROM participants WHERE project_id = ? LIMIT 1", (project_id,)
+                    ).fetchone()
+                ):
                     raise DuplicateProjectAssignmentError(
                         f"Projekt #{project_id} ist bereits zugewiesen."
                     )
@@ -550,10 +553,13 @@ class ServerDatabase:
         try:
             with contextlib.closing(self._connect()) as conn, conn:
                 conn.execute("BEGIN IMMEDIATE")
-                if new_project_id > 0 and conn.execute(
-                    "SELECT 1 FROM participants WHERE project_id = ? AND id != ? LIMIT 1",
-                    (new_project_id, participant_id),
-                ).fetchone():
+                if (
+                    new_project_id > 0
+                    and conn.execute(
+                        "SELECT 1 FROM participants WHERE project_id = ? AND id != ? LIMIT 1",
+                        (new_project_id, participant_id),
+                    ).fetchone()
+                ):
                     raise DuplicateProjectAssignmentError(
                         f"Projekt #{new_project_id} ist bereits zugewiesen."
                     )

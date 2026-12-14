@@ -73,9 +73,7 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
         dashboard = db.build_dashboard_response()
         projects, project_error = _available_projects()
         assignments = {
-            p.project_id: p.display_name
-            for p in dashboard.participants
-            if p.project_id > 0
+            p.project_id: p.display_name for p in dashboard.participants if p.project_id > 0
         }
         active_sessions = sum(1 for p in dashboard.participants if p.has_active_session)
         return templates.TemplateResponse(
