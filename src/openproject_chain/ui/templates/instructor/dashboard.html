@@ -146,27 +146,23 @@
     <div class="ds-card-head">
       <h2>Teilnehmer manuell anlegen</h2>
     </div>
-    <p class="muted">Nur hier (oder per CSV-Provisionierung) angelegte Anzeigenamen können sich im Client anmelden.</p>
+    <p class="muted">Nur hier (oder per CSV-Provisionierung) angelegte Anzeigenamen können sich im Client anmelden. {{ projects|length }} OpenProject-Projekte verfügbar.</p>
+    {% if project_error %}<div class="opc-banner danger" role="alert">{{ project_error }}</div>{% endif %}
     <form method="post" action="/instructor/participants/create" class="ds-stack">
       <div class="ds-field">
         <label for="create_display_name">Anzeigename (2–40 Zeichen)</label>
         <input id="create_display_name" name="display_name" type="text" class="ds-input" minlength="2" maxlength="40" placeholder="z. B. Ada Lovelace" required>
       </div>
       <div class="ds-field">
-        <label for="create_project_id">OpenProject-Projekt-ID</label>
-        <input id="create_project_id" name="project_id" type="number" min="1" class="ds-input" placeholder="z. B. 42" required>
+        <label for="create_project_id">OpenProject-Projekt</label>
+        <select id="create_project_id" name="project_id" class="ds-input" required>
+          <option value="">Projekt auswählen</option>
+          {% for project in projects %}
+          <option value="{{ project.project_id }}" {% if project.project_id in assignments %}disabled{% endif %}>{{ project.project_name }} ({{ project.project_identifier }}, #{{ project.project_id }}){% if project.project_id in assignments %} – vergeben an {{ assignments[project.project_id] }}{% endif %}</option>
+          {% endfor %}
+        </select>
       </div>
-      <div class="opc-grid-2">
-        <div class="ds-field">
-          <label for="create_project_identifier">Projekt-Identifier (optional)</label>
-          <input id="create_project_identifier" name="project_identifier" type="text" class="ds-input" placeholder="z. B. ws-ada">
-        </div>
-        <div class="ds-field">
-          <label for="create_project_name">Projektname (optional)</label>
-          <input id="create_project_name" name="project_name" type="text" class="ds-input" placeholder="z. B. Workshop Ada">
-        </div>
-      </div>
-      <button type="submit" class="ds-btn ds-btn-primary">
+      <button type="submit" class="ds-btn ds-btn-primary" {% if project_error or not projects %}disabled{% endif %}>
         {{ icon("users") }}
         <span>Teilnehmer anlegen</span>
       </button>
@@ -343,20 +339,16 @@
       <input id="edit_name_{{ p.participant_id }}" name="display_name" type="text" class="ds-input" minlength="2" maxlength="40" value="{{ p.display_name }}" required>
     </div>
     <div class="ds-field">
-      <label for="edit_pid_{{ p.participant_id }}">OpenProject-Projekt-ID</label>
-      <input id="edit_pid_{{ p.participant_id }}" name="project_id" type="number" min="1" class="ds-input" value="{{ p.project_id }}" required>
-    </div>
-    <div class="ds-field">
-      <label for="edit_ident_{{ p.participant_id }}">Projekt-Identifier</label>
-      <input id="edit_ident_{{ p.participant_id }}" name="project_identifier" type="text" class="ds-input" value="{{ p.project_identifier }}">
-    </div>
-    <div class="ds-field">
-      <label for="edit_pname_{{ p.participant_id }}">Projektname</label>
-      <input id="edit_pname_{{ p.participant_id }}" name="project_name" type="text" class="ds-input" value="{{ p.project_name }}">
+      <label for="edit_pid_{{ p.participant_id }}">OpenProject-Projekt</label>
+      <select id="edit_pid_{{ p.participant_id }}" name="project_id" class="ds-input" required>
+        {% for project in projects %}
+        <option value="{{ project.project_id }}" {% if project.project_id == p.project_id %}selected{% elif project.project_id in assignments %}disabled{% endif %}>{{ project.project_name }} ({{ project.project_identifier }}, #{{ project.project_id }}){% if project.project_id in assignments and project.project_id != p.project_id %} – vergeben an {{ assignments[project.project_id] }}{% endif %}</option>
+        {% endfor %}
+      </select>
     </div>
     <div class="ds-row" style="justify-content: flex-end;">
       <button type="button" class="ds-btn" data-close-dialog>Abbrechen</button>
-      <button type="submit" class="ds-btn ds-btn-primary">Speichern</button>
+      <button type="submit" class="ds-btn ds-btn-primary" {% if project_error or not projects %}disabled{% endif %}>Speichern</button>
     </div>
   </form>
 </dialog>

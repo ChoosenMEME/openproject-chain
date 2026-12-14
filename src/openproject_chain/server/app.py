@@ -35,6 +35,7 @@ from openproject_chain.schemas.api import (
 )
 from openproject_chain.server.database import (
     DuplicateDisplayNameError,
+    DuplicateProjectAssignmentError,
     ParticipantRecord,
     ServerDatabase,
 )
@@ -193,7 +194,7 @@ def create_server_app(
                 project_name="Noch kein Projekt zugewiesen",
                 session_token_hash=hash_token(raw_token),
             )
-        except DuplicateDisplayNameError as exc:
+        except (DuplicateDisplayNameError, DuplicateProjectAssignmentError) as exc:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
         bootstrap = _build_bootstrap_response(
             participant, cfg, db.get_unlocked_tasks(), db.list_course_projects(participant.id)
@@ -390,8 +391,9 @@ def create_server_app(
                 project_id=body.project_id,
                 project_identifier=body.project_identifier,
                 project_name=body.project_name,
+                reserve_project=True,
             )
-        except DuplicateDisplayNameError as exc:
+        except (DuplicateDisplayNameError, DuplicateProjectAssignmentError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=str(exc),
@@ -414,8 +416,9 @@ def create_server_app(
                 project_id=body.project_id,
                 project_identifier=body.project_identifier,
                 project_name=body.project_name,
+                reserve_project=True,
             )
-        except DuplicateDisplayNameError as exc:
+        except (DuplicateDisplayNameError, DuplicateProjectAssignmentError) as exc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=str(exc),

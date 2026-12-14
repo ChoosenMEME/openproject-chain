@@ -61,6 +61,8 @@ async def test_instructor_ui_login_crud_unlock_reset_session_seed_and_delete(
     assert "Dozenten-Steuerung" in good.text
     assert 'class="ds-shell"' in good.text
     assert "Registrierung" not in good.text
+    assert '<select id="create_project_id"' in good.text
+    assert 'Workshop 42 (ws-42, #42)' in good.text
 
     # Create participant manually via UI form
     created = client.post(
@@ -68,8 +70,6 @@ async def test_instructor_ui_login_crud_unlock_reset_session_seed_and_delete(
         data={
             "display_name": "Ada Lovelace",
             "project_id": "42",
-            "project_identifier": "ws-ada",
-            "project_name": "Workshop Ada",
         },
     )
     assert created.status_code == 200
@@ -77,6 +77,14 @@ async def test_instructor_ui_login_crud_unlock_reset_session_seed_and_delete(
     participants = db.list_participants()
     assert len(participants) == 1
     pid = participants[0].id
+    assert participants[0].project_identifier == "ws-42"
+    assert 'value="42" disabled' in created.text
+    duplicate = client.post(
+        "/instructor/participants/create",
+        data={"display_name": "Grace Hopper", "project_id": "42"},
+    )
+    assert "bereits zugewiesen" in duplicate.text
+    assert len(db.list_participants()) == 1
 
     # Edit participant via UI form
     edited = client.post(
@@ -84,8 +92,6 @@ async def test_instructor_ui_login_crud_unlock_reset_session_seed_and_delete(
         data={
             "display_name": "Ada Byron",
             "project_id": "43",
-            "project_identifier": "ws-ada-43",
-            "project_name": "Workshop Ada 43",
         },
     )
     assert edited.status_code == 200

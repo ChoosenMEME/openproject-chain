@@ -13,10 +13,14 @@ from openproject_chain.clients.seeding import (
     seed_stage_2,
 )
 from openproject_chain.config import ServerSettings
+from openproject_chain.schemas.api import CourseProject
 
 
 class ProjectProvisioner(Protocol):
     """Protocol abstracting OpenProject project seeding and reset."""
+
+    def list_projects(self) -> list[CourseProject]:
+        """Return projects visible to the server's OpenProject credentials."""
 
     def seed_project(
         self,
@@ -47,6 +51,20 @@ class OpenProjectProvisioner:
             api_key=api_key,
             auth_scheme=self.auth_scheme,
         )
+
+    def list_projects(self) -> list[CourseProject]:
+        with self._admin_client() as client:
+            return sorted(
+                [
+                    CourseProject(
+                        project_id=int(project["id"]),
+                        project_identifier=str(project["identifier"]),
+                        project_name=str(project["name"]),
+                    )
+                    for project in client.list_projects()
+                ],
+                key=lambda project: (project.project_name.casefold(), project.project_id),
+            )
 
     def seed_project(
         self,

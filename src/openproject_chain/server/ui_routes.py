@@ -17,7 +17,10 @@ from openproject_chain.schemas.api import (
     SSEEventPayload,
     TaskId,
 )
-from openproject_chain.server.database import DuplicateDisplayNameError, ServerDatabase
+from openproject_chain.server.database import (
+    DuplicateDisplayNameError,
+    ServerDatabase,
+)
 from openproject_chain.server.provisioning import ProjectProvisioner
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
@@ -34,6 +37,22 @@ from openproject_chain.ui.templating import get_templates
 def register_instructor_ui(fastapi_app: FastAPI) -> None:
     """Register HTML templates and form handlers for /instructor."""
     templates = get_templates()
+
+    def _available_projects() -> tuple[list[Any], str | None]:
+        prov: ProjectProvisioner = fastapi_app.state.provisioner
+        try:
+            return prov.list_projects(), None
+        except Exception as exc:
+            return [], f"OpenProject-Projekte konnten nicht geladen werden: {exc}"
+
+    def _selected_project(project_id: int) -> Any:
+        projects, error = _available_projects()
+        if error:
+            raise ValueError(error)
+        project = next((item for item in projects if item.project_id == project_id), None)
+        if project is None:
+            raise ValueError("Das ausgewählte Projekt ist in OpenProject nicht verfügbar.")
+        return project
 
     def _current_instructor(request: Request) -> str | None:
         cfg: ServerSettings = fastapi_app.state.settings
@@ -52,6 +71,12 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
     ) -> HTMLResponse:
         db: ServerDatabase = fastapi_app.state.database
         dashboard = db.build_dashboard_response()
+        projects, project_error = _available_projects()
+        assignments = {
+            p.project_id: p.display_name
+            for p in dashboard.participants
+            if p.project_id > 0
+        }
         active_sessions = sum(1 for p in dashboard.participants if p.has_active_session)
         return templates.TemplateResponse(
             request,
@@ -59,6 +84,9 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             {
                 "instructor_username": instructor_username,
                 "dashboard": dashboard,
+                "projects": projects,
+                "project_error": project_error,
+                "assignments": assignments,
                 "active_sessions": active_sessions,
                 "task_ids": TASK_IDS,
                 "flash_message": flash_message,
@@ -165,27 +193,27 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
         request: Request,
         display_name: str = Form(...),
         project_id: int = Form(...),
-        project_identifier: str = Form(""),
-        project_name: str = Form(""),
     ) -> Response:
         username = _current_instructor(request)
         if username is None:
             return RedirectResponse(url="/instructor/login", status_code=status.HTTP_303_SEE_OTHER)
         db: ServerDatabase = fastapi_app.state.database
         try:
+            project = _selected_project(project_id)
             req = InstructorParticipantCreateRequest(
                 display_name=display_name,
                 project_id=project_id,
-                project_identifier=project_identifier or None,
-                project_name=project_name or None,
+                project_identifier=project.project_identifier,
+                project_name=project.project_name,
             )
             created = db.create_participant(
                 display_name=req.display_name,
                 project_id=req.project_id,
                 project_identifier=req.project_identifier,
                 project_name=req.project_name,
+                reserve_project=True,
             )
-        except (ValidationError, DuplicateDisplayNameError) as exc:
+        except (ValidationError, ValueError, DuplicateDisplayNameError) as exc:
             return _render_dashboard(
                 request,
                 username,
@@ -209,19 +237,18 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
         participant_id: int,
         display_name: str = Form(...),
         project_id: int = Form(...),
-        project_identifier: str = Form(""),
-        project_name: str = Form(""),
     ) -> Response:
         username = _current_instructor(request)
         if username is None:
             return RedirectResponse(url="/instructor/login", status_code=status.HTTP_303_SEE_OTHER)
         db: ServerDatabase = fastapi_app.state.database
         try:
+            project = _selected_project(project_id)
             req = InstructorParticipantUpdateRequest(
                 display_name=display_name,
                 project_id=project_id,
-                project_identifier=project_identifier,
-                project_name=project_name,
+                project_identifier=project.project_identifier,
+                project_name=project.project_name,
             )
             updated = db.update_participant(
                 participant_id,
@@ -229,8 +256,9 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
                 project_id=req.project_id,
                 project_identifier=req.project_identifier,
                 project_name=req.project_name,
+                reserve_project=True,
             )
-        except (ValidationError, DuplicateDisplayNameError) as exc:
+        except (ValidationError, ValueError, DuplicateDisplayNameError) as exc:
             return _render_dashboard(
                 request,
                 username,

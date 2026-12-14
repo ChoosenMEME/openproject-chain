@@ -320,6 +320,26 @@ def test_server_restricts_assignment_to_known_unclaimed_course_projects(tmp_path
     assert {p["project_id"] for p in bob_projects} == {202}
 
 
+def test_admin_assignment_cannot_be_claimed_by_another_client(tmp_path: Any) -> None:
+    client, db, _ = _make_test_client(tmp_path)
+    assert client.post(
+        "/api/v1/instructor/login",
+        json={"username": "instructor", "password": "super-secret-pw"},
+    ).status_code == 200
+    assigned = client.post(
+        "/api/v1/instructor/participants",
+        json={"display_name": "Prepared", "project_id": 101},
+    )
+    assert assigned.status_code == 201
+    alice = client.post("/api/v1/client/login", json={"display_name": "Alice"}).json()
+    auth = {"Authorization": f"Bearer {alice['session_token']}"}
+    projects = client.get("/api/v1/client/bootstrap", headers=auth).json()["openproject"][
+        "course_projects"
+    ]
+    assert projects == []
+    assert db.get_participant_by_id(assigned.json()["id"]).project_id == 101  # type: ignore[union-attr]
+
+
 def test_client_auto_assigns_one_project_and_rechecks_before_write(tmp_path: Any) -> None:
     server, db, _ = _make_test_client(tmp_path)
     db.create_participant(

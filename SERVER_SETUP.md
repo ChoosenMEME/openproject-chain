@@ -174,6 +174,8 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 
 ### Instructor-Webinterface (`/instructor`)
 
+Beim Anlegen und Bearbeiten von Teilnehmern lädt die Oberfläche alle mit dem serverseitigen OpenProject-API-Key sichtbaren Projekte in ein Dropdown. Bereits zugewiesene Projekte bleiben sichtbar, sind aber für andere Teilnehmer gesperrt. Projektname und Identifier werden direkt aus OpenProject übernommen. Auch direkte API-Anfragen erhalten bei einer Doppelzuweisung HTTP 409. Falls die Projektliste nicht geladen werden kann, zeigt die Oberfläche den Fehler an und sperrt die Zuweisung bis zur erneuten Aktualisierung.
+
 - **Teilnehmer manuell verwalten:** Anzeigenamen (`display_name`) und zugewiesene `openproject_project_id` anlegen, bearbeiten, löschen oder bei einem Gerätewechsel einen einmaligen Wiederherstellungscode ausgeben. Weisen Sie neu angelegten Client-Profilen das Projekt nach der ersten Anmeldung zu.
 - **Aufgaben-Freischaltung (`1A`–`2C`):** Jede Stufe einzeln freischalten oder sperren – alle verbundenen Clients erhalten die Änderung sofort per SSE.
 - **OpenProject-Szenario-Steuerung:** **Seed Stage 1**, **Seed Stage 2** (Eskalationskommentar auf `WP-06`) und **Reset** für alle Projekte oder einzelne Teilnehmer.

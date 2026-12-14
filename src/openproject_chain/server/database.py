@@ -27,6 +27,10 @@ class DuplicateDisplayNameError(ValueError):
     """Raised when a participant display_name already exists (case-insensitive)."""
 
 
+class DuplicateProjectAssignmentError(ValueError):
+    """Raised when a project is already assigned to another participant."""
+
+
 class ParticipantRecord(BaseModel):
     """Persisted workshop participant record."""
 
@@ -94,6 +98,7 @@ class ServerDatabase:
                     project_id INTEGER NOT NULL,
                     project_identifier TEXT NOT NULL,
                     project_name TEXT NOT NULL,
+                    project_reserved INTEGER NOT NULL DEFAULT 0,
                     name_claimed INTEGER NOT NULL DEFAULT 0,
                     openproject_user_id INTEGER,
                     openproject_login TEXT,
@@ -172,6 +177,11 @@ class ServerDatabase:
                 )
             if "recovery_token_hash" not in columns:
                 conn.execute("ALTER TABLE participants ADD COLUMN recovery_token_hash TEXT")
+            if "project_reserved" not in columns:
+                conn.execute(
+                    "ALTER TABLE participants ADD COLUMN project_reserved "
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
             conn.execute(
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_participants_recovery_token "
                 "ON participants(recovery_token_hash) WHERE recovery_token_hash IS NOT NULL"
@@ -244,6 +254,7 @@ class ServerDatabase:
         project_name: str | None = None,
         *,
         session_token_hash: str | None = None,
+        reserve_project: bool = False,
     ) -> ParticipantRecord:
         """Insert a new participant record, enforcing case-insensitive uniqueness."""
         self._ensure_initialized()
@@ -254,6 +265,13 @@ class ServerDatabase:
         now = datetime.now(UTC).isoformat()
         try:
             with contextlib.closing(self._connect()) as conn, conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if project_id > 0 and conn.execute(
+                    "SELECT 1 FROM participants WHERE project_id = ? LIMIT 1", (project_id,)
+                ).fetchone():
+                    raise DuplicateProjectAssignmentError(
+                        f"Projekt #{project_id} ist bereits zugewiesen."
+                    )
                 cursor = conn.execute(
                     """
                     INSERT INTO participants (
@@ -263,9 +281,10 @@ class ServerDatabase:
                         project_id,
                         project_identifier,
                         project_name,
+                        project_reserved,
                         name_claimed,
                         created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         cleaned,
@@ -274,6 +293,7 @@ class ServerDatabase:
                         project_id,
                         resolved_identifier,
                         resolved_name,
+                        int(reserve_project),
                         int(session_token_hash is not None),
                         now,
                     ),
@@ -398,7 +418,8 @@ class ServerDatabase:
         with contextlib.closing(self._connect()) as conn:
             rows = conn.execute(
                 """SELECT project_id, project_identifier, project_name,
-                          MAX(CASE WHEN id != ? AND name_claimed = 1 THEN 1 ELSE 0 END) AS reserved
+                          MAX(CASE WHEN id != ? AND (name_claimed = 1 OR project_reserved = 1)
+                                   THEN 1 ELSE 0 END) AS reserved
                    FROM participants WHERE project_id > 0
                    GROUP BY project_id ORDER BY project_name, project_id""",
                 (participant_id,),
@@ -427,13 +448,17 @@ class ServerDatabase:
             if current_id > 0 and current_id != project_id:
                 raise ValueError("Eine abweichende serverseitige Projektzuordnung besteht bereits.")
             rows = conn.execute(
-                """SELECT id, project_identifier, project_name, name_claimed
+                """SELECT id, project_identifier, project_name, name_claimed, project_reserved
                    FROM participants WHERE project_id = ? ORDER BY name_claimed DESC, id""",
                 (project_id,),
             ).fetchall()
             if not rows:
                 raise ValueError("Dieses Projekt ist nicht für das Seminar freigegeben.")
-            if any(int(row["id"]) != participant_id and bool(row["name_claimed"]) for row in rows):
+            if any(
+                int(row["id"]) != participant_id
+                and (bool(row["name_claimed"]) or bool(row["project_reserved"]))
+                for row in rows
+            ):
                 raise ValueError("Dieses Kursprojekt ist bereits einer anderen Person zugewiesen.")
             if current_id == 0:
                 project = rows[0]
@@ -499,6 +524,7 @@ class ServerDatabase:
         project_id: int | None = None,
         project_identifier: str | None = None,
         project_name: str | None = None,
+        reserve_project: bool = False,
     ) -> ParticipantRecord | None:
         """Update a participant's display_name or OpenProject project assignment."""
         existing = self.get_participant_by_id(participant_id)
@@ -523,6 +549,14 @@ class ServerDatabase:
 
         try:
             with contextlib.closing(self._connect()) as conn, conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if new_project_id > 0 and conn.execute(
+                    "SELECT 1 FROM participants WHERE project_id = ? AND id != ? LIMIT 1",
+                    (new_project_id, participant_id),
+                ).fetchone():
+                    raise DuplicateProjectAssignmentError(
+                        f"Projekt #{new_project_id} ist bereits zugewiesen."
+                    )
                 conn.execute(
                     """
                     UPDATE participants
@@ -530,7 +564,8 @@ class ServerDatabase:
                         display_name_normalized = ?,
                         project_id = ?,
                         project_identifier = ?,
-                        project_name = ?
+                        project_name = ?,
+                        project_reserved = CASE WHEN ? THEN 1 ELSE project_reserved END
                     WHERE id = ?
                     """,
                     (
@@ -539,6 +574,7 @@ class ServerDatabase:
                         new_project_id,
                         new_identifier,
                         new_project_name,
+                        int(reserve_project),
                         participant_id,
                     ),
                 )

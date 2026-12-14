@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from openproject_chain.clients.seeding import SeedResult
 from openproject_chain.config import ServerSettings
+from openproject_chain.schemas.api import CourseProject
 from openproject_chain.server.app import create_server_app
 from openproject_chain.server.database import DuplicateDisplayNameError, ServerDatabase
 from openproject_chain.server.security import RateLimiter, hash_password
@@ -19,6 +20,16 @@ from openproject_chain.server.security import RateLimiter, hash_password
 class _FakeProvisioner:
     def __init__(self) -> None:
         self.seed_calls: list[tuple[int, str]] = []
+
+    def list_projects(self) -> list[CourseProject]:
+        return [
+            CourseProject(
+                project_id=project_id,
+                project_identifier=f"ws-{project_id}",
+                project_name=f"Workshop {project_id}",
+            )
+            for project_id in (42, 43, 44)
+        ]
 
     def seed_project(
         self,
@@ -218,6 +229,29 @@ def test_instructor_participant_crud_session_reset_seed_and_delete(tmp_path: Pat
     assert edited.status_code == 200
     assert edited.json()["project_id"] == 44
     assert edited.json()["project_identifier"] == "ws-grace"
+
+    # A project may belong to only one participant, including through the API.
+    duplicate_project = client.post(
+        "/api/v1/instructor/participants",
+        json={"display_name": "Ada Lovelace", "project_id": 44},
+    )
+    assert duplicate_project.status_code == 409
+    assert "bereits zugewiesen" in duplicate_project.json()["detail"]
+    second = client.post(
+        "/api/v1/instructor/participants",
+        json={"display_name": "Ada Lovelace", "project_id": 43},
+    )
+    assert second.status_code == 201
+    reassignment = client.patch(
+        f"/api/v1/instructor/participants/{second.json()['id']}",
+        json={"project_id": 44},
+    )
+    assert reassignment.status_code == 409
+    assert db.get_participant_by_id(second.json()["id"]).project_id == 43  # type: ignore[union-attr]
+    assert (
+        client.delete(f"/api/v1/instructor/participants/{second.json()['id']}").status_code
+        == 200
+    )
 
     # Reset session revokes the token; the name alone never restores the profile.
     reset_resp = client.post(f"/api/v1/instructor/participants/{pid}/reset-session")
