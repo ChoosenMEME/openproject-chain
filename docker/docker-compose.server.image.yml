@@ -1,5 +1,6 @@
 services:
   server:
+    container_name: openproject-chain-server
     image: ghcr.io/choosenmeme/openproject-chain-server:latest
     pull_policy: always
     env_file:

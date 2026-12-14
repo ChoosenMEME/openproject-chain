@@ -1,5 +1,6 @@
 services:
   server:
+    container_name: openproject-chain-server-dev
     build:
       context: ..
       dockerfile: docker/Dockerfile

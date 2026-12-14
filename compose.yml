@@ -1,5 +1,6 @@
 services:
   client:
+    container_name: openproject-chain-client
     image: ghcr.io/choosenmeme/openproject-chain-client:latest
     pull_policy: always
     env_file:
@@ -7,6 +8,7 @@ services:
     environment:
       - DATA_DIR=/app/data
       - WORKSPACE_DIR=/app/workspace
+      - WORKSHOP_SERVER_URL=https://dswvi.dynv6.net
     ports:
       - "${CLIENT_BIND_HOST:-127.0.0.1}:${CLIENT_UI_PORT:-8080}:8080"
     volumes:

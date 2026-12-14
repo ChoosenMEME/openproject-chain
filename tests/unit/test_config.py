@@ -143,7 +143,6 @@ def test_env_examples_minimal_and_clean() -> None:
     client_raw = (REPO_ROOT / ".env.client.example").read_text(encoding="utf-8")
     client_keys = _parse_env_keys(REPO_ROOT / ".env.client.example")
     assert client_keys == {
-        "WORKSHOP_SERVER_URL",
         "LLM_BASE_URL",
         "LLM_API_KEY",
         "LLM_MODEL",

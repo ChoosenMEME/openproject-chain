@@ -1,5 +1,6 @@
 services:
   client:
+    container_name: openproject-chain-client-dev
     build:
       context: ..
       dockerfile: docker/Dockerfile
@@ -9,6 +10,7 @@ services:
     environment:
       - DATA_DIR=/app/data
       - WORKSPACE_DIR=/app/workspace
+      - WORKSHOP_SERVER_URL=https://dswvi.dynv6.net
     ports:
       - "${CLIENT_UI_PORT:-8080}:8080"
     volumes:
