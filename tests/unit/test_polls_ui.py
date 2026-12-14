@@ -433,13 +433,13 @@ def test_poll_templates_and_css_follow_design_system() -> None:
         assert "unpkg" not in text.lower()
         assert "jsdelivr" not in text.lower()
 
-    css = (root / "design" / "design.css").read_text(encoding="utf-8")
+    css = (root / "docs" / "design.css").read_text(encoding="utf-8")
     poll_css = css[css.index("v1.2 — Umfragen") :]
     assert _HEX.search(poll_css) is None
     assert "var(--accent)" in poll_css and "var(--accent-soft)" in poll_css
     assert "tabular-nums" in poll_css
     assert (root / "src/openproject_chain/ui/static/design.css").read_bytes() == (
-        root / "design" / "design.css"
+        root / "docs" / "design.css"
     ).read_bytes()
     assert (root / "src/openproject_chain/ui/static/vendor/htmx.min.js").is_file()
 

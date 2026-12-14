@@ -2,7 +2,7 @@
 
 **Version:** 1.2 (Ergänzung Umfragen) · Freigegeben: Sand & Burgundy · 12.12.2026  
 **Geltungsbereich:** alle Seiten, Komponenten und Zustände der Webanwendung  
-**Technische Referenz:** `design.css` · **Referenzansicht:** `preview.html`
+**Technische Referenz:** [design.css](design.css)
 
 ## 1. Verbindlichkeit und Ziel
 
@@ -17,7 +17,7 @@ Die Oberfläche ist funktional, ruhig, präzise und konsistent. Sie ist für dat
 
 ## 2. Design-Tokens
 
-`design.css` ist die maschinenlesbare Referenz. Die freigegebene Palette **Sand & Burgundy** ist verbindlich. Light Mode ist der Standard; Dark Mode verwendet die ebenfalls freigegebenen Farbwerte. Andere Akzentpaletten sind nicht zulässig. Die neun vorgegebenen Grundfarben je Modus werden unverändert übernommen.
+Die [CSS-Datei](design.css) ist die maschinenlesbare Referenz. Die freigegebene Palette **Sand & Burgundy** ist verbindlich. Light Mode ist der Standard; Dark Mode verwendet die ebenfalls freigegebenen Farbwerte. Andere Akzentpaletten sind nicht zulässig. Die neun vorgegebenen Grundfarben je Modus werden unverändert übernommen.
 
 | Token | Light | Dark | Zweck |
 |---|---|---|---|

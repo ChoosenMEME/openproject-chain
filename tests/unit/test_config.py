@@ -168,8 +168,8 @@ def test_env_examples_minimal_and_clean() -> None:
 
 
 def test_design_system_assets_exist_and_match() -> None:
-    design_md = REPO_ROOT / "design" / "DESIGN.md"
-    design_css = REPO_ROOT / "design" / "design.css"
+    design_md = REPO_ROOT / "docs" / "DESIGN.md"
+    design_css = REPO_ROOT / "docs" / "design.css"
     packaged_css = REPO_ROOT / "src" / "openproject_chain" / "ui" / "static" / "design.css"
 
     assert design_md.is_file()

@@ -1,6 +1,6 @@
 # Technische Spezifikation & Implementierungsauftrag: OpenProject-Chain
 
-> **Hinweis für den Coding Agent:** Dieses Dokument ist die verbindliche, vollständige Spezifikation für das Projekt `OpenProject-Chain`. Arbeite die Implementierung strikt entlang der in **Abschnitt 8** definierten Meilensteine ab, erstelle nach jedem abgeschlossenen und getesteten Schritt einen eigenen Git-Commit und halte bei allen Webinterfaces (Instructor & Client) zwingend die im Repository-Root liegenden Dateien **`DESIGN.md`** und **`design.css`** (*Designsystem v1.1 – Sand & Burgundy*) ein.
+> **Hinweis für den Coding Agent:** Dieses Dokument ist die verbindliche, vollständige Spezifikation für das Projekt `OpenProject-Chain`. Arbeite die Implementierung strikt entlang der in **Abschnitt 8** definierten Meilensteine ab, erstelle nach jedem abgeschlossenen und getesteten Schritt einen eigenen Git-Commit und halte bei allen Webinterfaces (Instructor & Client) zwingend [docs/DESIGN.md](DESIGN.md) und [docs/design.css](design.css) ein. Pfadangaben in diesem Dokument beziehen sich auf das Repository-Root.
 
 | Metadatum | Spezifikation |
 | :--- | :--- |
@@ -11,7 +11,7 @@
 | **Laufzeitumgebung** | Python 3.12+, Docker / Docker Compose (ausschließlich Live-Betrieb) |
 | **Kerntechnologien** | FastAPI + HTMX/Jinja2, Offizielles MCP Python-SDK, LangChain (LCEL, Pydantic v2), LangGraph, SQLite-Checkpointer |
 | **CI/CD & Registry** | GitHub Actions (Tests/Linting + Build & Publish der Docker-Images nach `ghcr.io`) |
-| **UI-Design** | Verbindliches Designsystem v1.1 (**Sand & Burgundy**) gemäß **`DESIGN.md`** und **`design.css`** |
+| **UI-Design** | Verbindliches Designsystem (**Sand & Burgundy**) gemäß [docs/DESIGN.md](DESIGN.md) und [docs/design.css](design.css) |
 
 ---
 
@@ -30,7 +30,7 @@
 3. **Mandantentrennung:** Schreibzugriffe außerhalb der zugewiesenen `project_id` werden technisch im Client blockiert (`PermissionError`).
 4. **Lauffähigkeit ohne Docker & Containerisierung:** Server und Client laufen sowohl direkt in einer lokalen Python-`venv` (`DATA_DIR=./data`) als auch über Docker Compose (`DATA_DIR=/app/data`).
 5. **Konfigurierbares LLM-Backend:** OpenAI-kompatible Schnittstelle (`base_url`, `api_key`, `model`).
-6. **Strikte Designsystem-Konformität (`DESIGN.md` & `design.css`):** Beide Webinterfaces (Instructor & Client) nutzen **ausschließlich** `design.css` (Palette *Sand & Burgundy*, `.ds-*`-Komponentenklassen) als globale Basis. Keine parallelen CSS-Frameworks (kein Tailwind/Bootstrap), keine Inline-Hexwerte, keine Verläufe/Glassmorphism, keine Emojis als Funktionssymbole (stattdessen Outline-SVG-Icons `.ds-icon`, 18 px, Strichstärke 1,75).
+6. **Strikte Designsystem-Konformität ([docs/DESIGN.md](DESIGN.md) und [docs/design.css](design.css)):** Beide Webinterfaces (Instructor & Client) nutzen **ausschließlich** die gemeinsame CSS-Datei (Palette *Sand & Burgundy*, `.ds-*`-Komponentenklassen) als globale Basis. Keine parallelen CSS-Frameworks (kein Tailwind/Bootstrap), keine Inline-Hexwerte, keine Verläufe/Glassmorphism, keine Emojis als Funktionssymbole (stattdessen Outline-SVG-Icons `.ds-icon`, 18 px, Strichstärke 1,75).
 
 ---
 
@@ -253,7 +253,7 @@ Im Verzeichnis `.github/workflows/` müssen zwei automatisierte Workflows angele
 
 ---
 
-## 7. Repository-Struktur & Verbindliche UI-Vorgaben (`DESIGN.md` & `design.css`)
+## 7. Repository-Struktur & Verbindliche UI-Vorgaben ([docs/DESIGN.md](DESIGN.md) und [docs/design.css](design.css))
 
 ```text
 openproject-chain/
@@ -261,8 +261,12 @@ openproject-chain/
 │   └── workflows/
 │       ├── ci.yml                       # Ruff + Pytest (Unit) + Docker Build Check
 │       └── docker-publish.yml           # Build & Push Server- & Client-Images nach ghcr.io
-├── DESIGN.md                            # Verbindliches Designsystem v1.1 (Sand & Burgundy)
-├── design.css                           # Verbindliche CSS-Referenz (wird in ui/static/ ausgeliefert)
+├── docs/
+│   ├── DESIGN.md                        # Verbindliches Designsystem (Sand & Burgundy)
+│   ├── design.css                       # Verbindliche CSS-Referenz (wird in ui/static/ ausgeliefert)
+│   ├── SERVER_SETUP.md                  # Server- und CSV-Provisionierung
+│   ├── AUFGABEN_UND_LOESUNGEN.md        # Aufgaben und Musterlösungen
+│   └── openproject_chain_anforderungen.md
 ├── docker/
 │   ├── Dockerfile                       # Multi-Stage Dockerfile (Targets: server, client)
 │   ├── docker-compose.server.yml        # Zentraler Workshop-Server (https://dswvi.dynv6.net)
@@ -287,11 +291,10 @@ openproject-chain/
 ├── .env.server.example
 ├── .env.client.example
 ├── pyproject.toml
-├── README.md                            # Client-Dokumentation (Teilnehmer)
-└── SERVER_SETUP.md                      # Server- & CSV-Provisioning-Dokumentation (Dozenten)
+└── README.md                            # Client-Dokumentation (Teilnehmer)
 ```
 
-**Verbindliche UI-Implementierungsregeln aus `DESIGN.md` & `design.css`:**
+**Verbindliche UI-Implementierungsregeln aus [docs/DESIGN.md](DESIGN.md) und [docs/design.css](design.css):**
 * `design.css` wird exakt einmal global in `src/openproject_chain/ui/templates/base.html` eingebunden (keine eigenen Hex-Farbwerte, keine konkurrierenden CSS-Frameworks).
 * **Standard-Modus:** Light Mode (`:root`). Ein Umschalter im `.ds-header` setzt `document.documentElement.dataset.theme = "dark" | "light"` und persistiert die Wahl in `localStorage`.
 * **Layout & Komponenten:** Verbindliche Nutzung von `.ds-shell`, `.ds-sidebar` (inkl. mobilem `.ds-menu-button` + `data-open`), `.ds-header`, `.ds-content`, `.ds-page-head`, `.ds-grid`, `.ds-card`, `.ds-metric`, `.ds-btn` / `.ds-btn-primary` / `.ds-btn-danger`, `.ds-field` / `.ds-input`, `.ds-table-wrap` + `.ds-table`, `.ds-status` (`success|warning|danger|progress`) und `.ds-dialog`.
@@ -305,14 +308,14 @@ Arbeite die folgenden Meilensteine **strikt sequenziell** ab. Führe nach jedem 
 
 | Schritt | Meilenstein & Lieferumfang | Commit-Nachricht (Schema) |
 | :--- | :--- | :--- |
-| **1** | Projekt-Grundgerüst (`pyproject.toml`, `uv.lock`, `config.py`, `.env.*.example`, `Dockerfile`, Compose-Dateien, `.gitignore`, Ablage von `DESIGN.md` & `design.css`) | `chore: initialize project structure, uv config, and docker setup` |
+| **1** | Projekt-Grundgerüst (`pyproject.toml`, `uv.lock`, `config.py`, `.env.*.example`, `Dockerfile`, Compose-Dateien, `.gitignore`, Ablage von `docs/DESIGN.md` und `docs/design.css`) | `chore: initialize project structure, uv config, and docker setup` |
 | **2** | GitHub-Actions-Workflows (`.github/workflows/ci.yml` und `docker-publish.yml` für GHCR) | `ci: add github actions for testing and ghcr container publishing` |
 | **3** | Kern-Schemas (`feedback.py`, `planning.py`, `api.py`) & deterministische Domain-Logik (`calendar_utils.py`, `feedback_validator.py`, `plan_validator.py`, `side_effect_guard.py`) inkl. Unit-Tests (> 90 % Coverage) | `feat(domain): implement pydantic schemas, cpm plan validator, and side-effect guard` |
 | **4** | OpenProject-18-Clients (`openproject_mcp.py` MCP-first, `openproject_rest.py` ergänzend, `llm_factory.py`) + Seeding- & Pre-Flight-Skripte | `feat(clients): add openproject 18 mcp client, rest fallback, and seeding scripts` |
 | **5** | Workflows Aufgabe 1A, 1B und 2A (MCP-Agent, LCEL-Feedbackanalyse, lineare 7-Stufen-Planung) + CLI-Integration | `feat(workflows): implement task 1a, 1b, and 2a workflows` |
 | **6** | Workflows Aufgabe 2B und 2C (LangGraph StateGraph, HITL-Interrupts, SQLite-Checkpointer, Replay, Fork, 8-Kriterien-Compare) | `feat(langgraph): implement stateful planning, hitl, checkpointing, and time travel` |
 | **7** | Workshop-Server Backend & API (`server/`: SQLite, Self-Registration, Projektzuweisung, SSE-Broadcaster, Instructor-Endpunkte) inkl. API-Unit-Tests | `feat(server): implement workshop server api, self-registration, and sse` |
-| **8** | Einheitliches Design-System (`ui/` exakt nach `DESIGN.md` & `design.css`), Instructor-Webinterface (`/instructor`) & Client-Webinterface (`http://localhost:8080` inkl. HITL & Time-Travel-Explorer) | `feat(ui): build unified instructor and client web interfaces using design.css` |
+| **8** | Einheitliches Design-System (`ui/` exakt nach `docs/DESIGN.md` und `docs/design.css`), Instructor-Webinterface (`/instructor`) & Client-Webinterface (`http://localhost:8080` inkl. HITL & Time-Travel-Explorer) | `feat(ui): build unified instructor and client web interfaces using design.css` |
 | **9** | Abschluss-Check: `README.md`, vollständige Testsuite, Linting & Docker-Build-Verifikation | `docs: finalize readme and verify full build and test suite` |
 
 ---
@@ -321,7 +324,7 @@ Arbeite die folgenden Meilensteine **strikt sequenziell** ab. Führe nach jedem 
 
 1. **CI/CD & GHCR:** `.github/workflows/ci.yml` und `docker-publish.yml` sind syntaktisch valide; `ruff` und `pytest tests/unit` laufen grün; beide Images (`server` & `client`) lassen sich bauen und für `ghcr.io` taggen.
 2. **Git-Historie:** Saubere, inkrementelle Commits entlang der 9 Meilensteine (kein Monolith-Commit).
-3. **Designsystem & Barrierefreiheit (`DESIGN.md`):** Beide Webinterfaces nutzen zentral `design.css` (Sand & Burgundy, Light Mode Default + persistenter Dark Mode), keine Inline-Hexfarben oder Fremd-Frameworks, keine Emojis als Funktionssymbole; geprüft für Desktop (1440 px), Tablet (768 px), Mobil (390/320 px), Tastaturbedienung, Dialog-Fokus und WCAG 2.2 AA Kontraste.
+3. **Designsystem & Barrierefreiheit ([docs/DESIGN.md](DESIGN.md)):** Beide Webinterfaces nutzen zentral `docs/design.css` (Sand & Burgundy, Light Mode Default + persistenter Dark Mode), keine Inline-Hexfarben oder Fremd-Frameworks, keine Emojis als Funktionssymbole; geprüft für Desktop (1440 px), Tablet (768 px), Mobil (390/320 px), Tastaturbedienung, Dialog-Fokus und WCAG 2.2 AA Kontraste.
 4. **Client-Server & Login:** Client startet mit minimaler `.env.client` (ohne Docker oder mit Docker), übernimmt mit selbst gewähltem Namen einen vorbereiteten Projektplatz, hinterlegt den eigenen persönlichen OpenProject-API-Key später lokal und persistiert die Session in `DATA_DIR/client_session.json`.
 5. **Progressive Unlock (SSE):** Freischalten einer Aufgabe im Instructor-UI entsperrt diese binnen 1 Sekunde im Client-UI; Offline-Fallback greift bei Server-Ausfall.
 6. **OpenProject-18-MCP & Seeding:** `Stage 1` erzeugt reproduzierbar 16 Arbeitspakete, Relationen und Kommentare; `Stage 2` ergänzt den Eskalationskommentar. Schreibzugriffe außerhalb der eigenen `project_id` werfen `PermissionError`.

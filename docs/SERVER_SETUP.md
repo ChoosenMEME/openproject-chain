@@ -2,7 +2,7 @@
 
 Diese Anleitung richtet sich an **Dozenten und Administratoren**, die den zentralen Workshop-Server betreiben, Teilnehmer und Projekte in OpenProject 18 per CSV provisionieren und den Workshop live steuern.
 
-*(Für die Teilnehmer-Dokumentation siehe [README.md](README.md).)*
+*(Für die Teilnehmer-Dokumentation siehe [README.md](../README.md); Aufgaben und Musterlösungen stehen in [AUFGABEN_UND_LOESUNGEN.md](AUFGABEN_UND_LOESUNGEN.md).)*
 
 ---
 
@@ -16,6 +16,13 @@ Diese Anleitung richtet sich an **Dozenten und Administratoren**, die den zentra
 ---
 
 ## 2. Installation & Betrieb
+
+Klonen Sie das Repository und führen Sie die folgenden Befehle im Projektverzeichnis aus:
+
+```bash
+git clone https://github.com/ChoosenMEME/openproject-chain.git
+cd openproject-chain
+```
 
 ### Passwort-Hash & Session-Secret erzeugen
 

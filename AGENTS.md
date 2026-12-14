@@ -64,8 +64,8 @@ Starter-Dateien liegen unter `src/openproject_chain/starters/` und werden beim C
 
 ## UI-Designsystem & Layout-Regeln
 
-- Verbindliche Design-Vorgaben: `design/DESIGN.md` und `design/design.css` (Sand & Burgundy, Light Mode als Standard, optionaler Dark Mode über `data-theme="dark"`).
-- `design/design.css` und `src/openproject_chain/ui/static/design.css` **müssen byte-identisch sein** (automatisch geprüft durch `tests/unit/test_ui_design_compliance.py`).
+- Verbindliche Design-Vorgaben: `docs/DESIGN.md` und `docs/design.css` (Sand & Burgundy, Light Mode als Standard, optionaler Dark Mode über `data-theme="dark"`).
+- `docs/design.css` und `src/openproject_chain/ui/static/design.css` **müssen byte-identisch sein** (automatisch geprüft durch `tests/unit/test_ui_design_compliance.py`).
 - Keine externen CSS-Frameworks (kein Tailwind/Bootstrap), keine externen CDNs, keine Hardcoded-Hex-Farben in `<style>` oder `style="..."`, keine Unicode-Emojis als Funktions-Icons (nur SVG-Icons über `partials/icons.html`).
 - Hauptcontainer (`.ds-content`): breit (`max-width: min(1600px, 94vw)`).
 - Aufgabenansicht (`client/task.html`): Code-Fenster links und gestufte Tipps (1–4) als feste Seitenleiste rechts (`.task-workspace-grid` / `.task-hints-sidebar`), responsiv untereinander unter `1100px`.

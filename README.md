@@ -1,8 +1,6 @@
 # OpenProject-Chain – Teilnehmer-Client
 
-> **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](SERVER_SETUP.md) dokumentiert.
-
-Die kurzen Arbeitsaufträge stehen in [AUFGABEN_UND_LOESUNGEN.md](AUFGABEN_UND_LOESUNGEN.md). Tipps und Musterlösungen werden erst nach deiner Freischaltung über den Workshop-Server angezeigt.
+> **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](docs/SERVER_SETUP.md) dokumentiert.
 
 **OpenProject-Chain** verbindet lokal bearbeitbare Python-Aufgaben zu MCP, LangChain, LCEL und LangGraph mit einer **OpenProject-18-Instanz** und dem zentralen Workshop-Server (`https://dswvi.dynv6.net`).
 
@@ -25,8 +23,8 @@ Die kurzen Arbeitsaufträge stehen in [AUFGABEN_UND_LOESUNGEN.md](AUFGABEN_UND_L
 #### Windows (PowerShell)
 
 ```powershell
-git clone <REPO-URL>
-cd OpenProject-Chain
+git clone https://github.com/ChoosenMEME/openproject-chain.git
+cd openproject-chain
 
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -38,8 +36,8 @@ Copy-Item .env.client.example .env.client
 #### macOS / Linux
 
 ```bash
-git clone <REPO-URL>
-cd OpenProject-Chain
+git clone https://github.com/ChoosenMEME/openproject-chain.git
+cd openproject-chain
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -48,7 +46,19 @@ pip install -e .
 cp .env.client.example .env.client
 ```
 
-*(Alternativ zu `pip install -e .` funktioniert auch `uv sync && uv run openproject-chain ui`.)*
+**Optional mit `uv`:** `uv` muss separat installiert werden. Die oben gezeigte Variante mit `venv` und `pip` benötigt es nicht. Installationsbefehle aus der [offiziellen uv-Dokumentation](https://docs.astral.sh/uv/getting-started/installation/):
+
+```powershell
+# Windows (PowerShell)
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+```bash
+# macOS / Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Danach kannst du im geklonten Projekt stattdessen `uv sync` und `uv run openproject-chain ui` ausführen. `uv sync` legt die Projektumgebung an und installiert die Abhängigkeiten aus `uv.lock`.
 
 Öffnen Sie `.env.client` und tragen Sie Ihre LLM-Zugangsdaten ein:
 
@@ -75,8 +85,8 @@ openproject-chain ui
 #### Windows (PowerShell)
 
 ```powershell
-git clone <REPO-URL>
-cd OpenProject-Chain
+git clone https://github.com/ChoosenMEME/openproject-chain.git
+cd openproject-chain
 
 Copy-Item .env.client.example .env.client
 # .env.client mit LLM_BASE_URL, LLM_API_KEY und LLM_MODEL ausfüllen
@@ -87,8 +97,8 @@ docker compose -f compose.yml up -d
 #### macOS / Linux
 
 ```bash
-git clone <REPO-URL>
-cd OpenProject-Chain
+git clone https://github.com/ChoosenMEME/openproject-chain.git
+cd openproject-chain
 
 cp .env.client.example .env.client
 # .env.client mit LLM_BASE_URL, LLM_API_KEY und LLM_MODEL ausfüllen
@@ -129,11 +139,11 @@ Nach dem Start unter `http://localhost:8080` stehen folgende Bereiche bereit:
 - **Dynamische Aufgaben-Navigation & SSE**: Sobald der Dozent eine Aufgabenstufe (`1A`–`2C`) freischaltet, werden die gesperrten Menüpunkte und Dashboard-Buttons live per Server-Sent Events (SSE) aktualisiert. Ist der Workshop-Server vorübergehend nicht erreichbar, greift der Offline-Cache (`client_state_cache.json`).
 - **Dark-/Light-Mode**: Umschalter im Header (Standard: Light Mode, persistent in `localStorage`).
 - **Übersicht (`/dashboard`)**: Zeigt Ihr zugewiesenes OpenProject-Projekt, die Szenario-Rahmendaten (aktuelles Datum, Planungsbudget, feste Abgabefrist) und den Freischaltungsstatus aller fünf Aufgaben.
-- **Aufgabe 1A (`/tasks/1a`)**: Vollständig vorbereiteter MCP-Agent. Beobachte Antwort, Tool-Aufrufe, Projektdaten und Laufzeit.
-- **Aufgabe 1B (`/tasks/1b`)**: Ergänze ein Pydantic-Modell und verwende `with_structured_output()` sowie `invoke()` für echte Betreuerkommentare.
-- **Aufgabe 2A (`/tasks/2a`)**: Verbinde vorbereitete LangChain-Runnables mit LCEL (`|`, `RunnablePassthrough.assign()`).
-- **Aufgabe 2B (`/tasks/2b`)**: Verbinde LangGraph-Nodes und leite ungültige Pläne höchstens viermal zu `revise` zurück.
-- **Aufgabe 2C (`/tasks/2c`)**: Ergänze `interrupt()` und einen SQLite-Checkpointer. Bestätige angezeigte Änderungen ausdrücklich in der Oberfläche, bevor OpenProject beschrieben wird.
+- **Aufgabe 1A (`/tasks/1a`)**: Ergänze ein eigenes LangChain-Tool und erstelle einen Agenten mit OpenProject-MCP-Tools.
+- **Aufgabe 1B (`/tasks/1b`)**: Baue eine Prompt-Pipeline mit strukturierten Pydantic-Ausgaben für Projektkommentare.
+- **Aufgabe 2A (`/tasks/2a`)**: Definiere einen LangGraph-State mit Reducer, eine Validierungs-Node und einen linearen Graphen.
+- **Aufgabe 2B (`/tasks/2b`)**: Ergänze einen bedingten LangGraph-Zyklus für höchstens vier Planrevisionen.
+- **Aufgabe 2C (`/tasks/2c`)**: Ergänze `interrupt()` und einen Checkpointer. Bestätige angezeigte Änderungen ausdrücklich in der Oberfläche, bevor OpenProject beschrieben wird.
 - **Umfragen (`/polls`)**: Live-Umfragen des Dozenten (Einfachauswahl, Mehrfachauswahl, Skala, Freitext). Ein Zähler-Badge in der Seitenleiste zeigt, wie viele **offene, noch unbeantwortete** Fragen anstehen. Neue Fragen, Schließungen und – sofern freigegeben – Ergebnisse erscheinen live per SSE/HTMX ohne Seitenreload. Solange eine Frage offen ist, können Sie Ihre Antwort beliebig oft ändern (pro Frage zählt nur die letzte Antwort); danach ist sie gesperrt. Bei anonymen Umfragen sieht niemand Ihren Namen. Ein gerade ausgefülltes Formular wird bei Listenänderungen nicht überschrieben. Umfragen benötigen eine Verbindung zum Workshop-Server (kein Offline-Cache). Tastatur: Alle Optionen sind per Tab/Pfeiltasten/Leertaste bedienbar.
 ---
 

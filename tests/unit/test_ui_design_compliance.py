@@ -60,7 +60,7 @@ def test_all_templates_conform_to_design_system() -> None:
 
 
 def test_static_design_css_served_identically_by_server_and_client(tmp_path: Path) -> None:
-    master_css = (REPO_ROOT / "design" / "design.css").read_bytes()
+    master_css = (REPO_ROOT / "docs" / "design.css").read_bytes()
 
     server_settings = ServerSettings(
         _env_file=None,  # type: ignore[call-arg]
