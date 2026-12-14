@@ -334,7 +334,7 @@ def create_server_app(
         return content["HINTS"], content["SOLUTIONS"]
 
     def _require_unlocked_task(task_id: str) -> TaskId:
-        if task_id not in TASK_IDS or task_id == "1A":
+        if task_id not in TASK_IDS:
             raise HTTPException(status_code=404, detail="Keine Hilfen für diese Aufgabe.")
         if task_id not in db.get_unlocked_tasks():
             raise HTTPException(status_code=403, detail="Aufgabe noch nicht freigeschaltet.")
@@ -348,12 +348,15 @@ def create_server_app(
         tid = _require_unlocked_task(task_id)
         hints, solutions = _help_content()
         unlocked = db.get_task_help(participant.id, tid)
+        unlocked_count = len(unlocked["hints"]) + (1 if unlocked["solution_unlocked_at"] else 0)
         return {
             "hints": [
                 {**entry, "text": hints[tid][entry["number"] - 1]} for entry in unlocked["hints"]
             ],
             "solution": solutions[tid] if unlocked["solution_unlocked_at"] else None,
             "solution_unlocked_at": unlocked["solution_unlocked_at"],
+            "total_hints": 4,
+            "unlocked_count": unlocked_count,
         }
 
     @fastapi_app.post("/api/v1/client/tasks/{task_id}/hints/{number}")
@@ -363,12 +366,21 @@ def create_server_app(
         participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
     ) -> dict[str, Any]:
         tid = _require_unlocked_task(task_id)
-        if number not in (1, 2, 3):
+        if number not in (1, 2, 3, 4):
             raise HTTPException(status_code=404, detail="Unbekannter Tipp.")
-        try:
-            db.unlock_task_help(participant.id, tid, hint_number=number)
-        except ValueError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if number == 4:
+            current = db.get_task_help(participant.id, tid)
+            if len(current["hints"]) < 3:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Tipps müssen der Reihe nach freigeschaltet werden.",
+                )
+            db.unlock_task_help(participant.id, tid)
+        else:
+            try:
+                db.unlock_task_help(participant.id, tid, hint_number=number)
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
         await sse_bus.broadcast(
             SSEEventPayload(
                 event="progress_updated",

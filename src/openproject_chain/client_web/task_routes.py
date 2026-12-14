@@ -249,8 +249,13 @@ def register_task_routes(
             pending = json.loads(pending_path(session.participant_id).read_text(encoding="utf-8"))
             if pending.get("code_hash") != code_hash:
                 pending = None
-        help_data: dict[str, Any] = {"hints": [], "solution": None}
-        if task_id != "1A" and task_id in bootstrap.unlocked_tasks and not offline:
+        help_data: dict[str, Any] = {
+            "hints": [],
+            "solution": None,
+            "total_hints": 4,
+            "unlocked_count": 0,
+        }
+        if task_id in bootstrap.unlocked_tasks and not offline:
             with suppress(WorkshopServerError, httpx.HTTPError):
                 help_data = await server.get_task_help(session.session_token, task_id)
         return templates.TemplateResponse(
@@ -499,7 +504,7 @@ def register_task_routes(
         session, bootstrap, offline = await resolve_client_state(store, server)
         if session is None or bootstrap is None:
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
-        if task_id == "1A" or task_id not in bootstrap.unlocked_tasks or offline:
+        if task_id not in bootstrap.unlocked_tasks or offline:
             return Response(status_code=403)
         if confirm != "reset":
             return await page(request, task_id, "Zurücksetzen wurde nicht bestätigt.")
@@ -514,8 +519,10 @@ def register_task_routes(
         session, bootstrap, offline = await resolve_client_state(store, server)
         if session is None or bootstrap is None:
             return RedirectResponse(url="/", status_code=303)
-        if task_id == "1A" or task_id not in bootstrap.unlocked_tasks or offline:
+        if task_id not in bootstrap.unlocked_tasks or offline:
             return Response(status_code=403)
+        if number not in (1, 2, 3, 4):
+            return await page(request, task_id, "Unbekannter Tipp.", 404)
         try:
             await server.unlock_task_help(session.session_token, task_id, hint_number=number)
         except (WorkshopServerError, httpx.HTTPError) as exc:
@@ -528,7 +535,7 @@ def register_task_routes(
         session, bootstrap, offline = await resolve_client_state(store, server)
         if session is None or bootstrap is None:
             return RedirectResponse(url="/", status_code=303)
-        if task_id == "1A" or task_id not in bootstrap.unlocked_tasks or offline:
+        if task_id not in bootstrap.unlocked_tasks or offline:
             return Response(status_code=403)
         if confirm != "show":
             return await page(request, task_id, "Musterlösung wurde nicht bestätigt.")

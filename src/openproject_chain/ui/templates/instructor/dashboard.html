@@ -143,10 +143,10 @@
 
 <section class="ds-card ds-stack" aria-label="Auswertung je Aufgabe">
   <h2>Auswertung je Aufgabe</h2>
-  <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Aufgabe</th><th>Begonnen</th><th>Abgeschlossen</th><th>Ø Tipps</th><th>Tipps 1 / 2 / 3</th><th>Musterlösung geöffnet</th></tr></thead><tbody>
+  <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Aufgabe</th><th>Begonnen</th><th>Abgeschlossen</th><th>Ø Tipps</th><th>Tipps 1 / 2 / 3</th><th>Tipp 4 (Musterlösung)</th></tr></thead><tbody>
   {% for tid in task_ids %}
   {% set stat = learning_stats[tid] %}
-  <tr><td>{{ tid }}</td><td>{{ stat.started }}</td><td>{{ stat.completed }}</td><td>{{ stat.average_hints if tid != '1A' else '–' }}</td><td>{{ stat.hint_stages|join(' / ') if tid != '1A' else '–' }}</td><td>{{ stat.solutions if tid != '1A' else '–' }}</td></tr>
+  <tr><td>{{ tid }}</td><td>{{ stat.started }}</td><td>{{ stat.completed }}</td><td>{{ stat.average_hints }}</td><td>{{ stat.hint_stages|join(' / ') }}</td><td>{{ stat.solutions }}</td></tr>
   {% endfor %}
   </tbody></table></div>
 </section>
@@ -268,15 +268,15 @@
           {% endfor %}
           <td>
             {% set progress = learning_progress.get(p.participant_id, {}) %}
-            {% set hint_count = (progress.get('1B', {}).get('hints', [])|length) + (progress.get('2A', {}).get('hints', [])|length) + (progress.get('2B', {}).get('hints', [])|length) + (progress.get('2C', {}).get('hints', [])|length) %}
-            {% set solution_count = (1 if progress.get('1B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2C', {}).get('solution_unlocked_at') else 0) %}
-            <strong>{{ hint_count }}/12 Tipps · {{ solution_count }}/4 Lösungen</strong>
+            {% set hint_count = (progress.get('1A', {}).get('hints', [])|length) + (progress.get('1B', {}).get('hints', [])|length) + (progress.get('2A', {}).get('hints', [])|length) + (progress.get('2B', {}).get('hints', [])|length) + (progress.get('2C', {}).get('hints', [])|length) %}
+            {% set solution_count = (1 if progress.get('1A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('1B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2C', {}).get('solution_unlocked_at') else 0) %}
+            <strong>{{ hint_count }}/15 Tipps · {{ solution_count }}/5 Lösungen</strong>
             <details><summary>Details</summary>
               {% for tid in task_ids %}
               {% set detail = progress.get(tid, {}) %}
-              <p><strong>{{ tid }}</strong>: {{ detail.get('last_check_status') or 'Nicht begonnen' }}{% if tid != '1A' %}, {{ detail.get('hints', [])|length }}/3 Tipps{% if detail.get('solution_unlocked_at') %}, Musterlösung geöffnet{% endif %}{% endif %}<br>
+              <p><strong>{{ tid }}</strong>: {{ detail.get('last_check_status') or 'Nicht begonnen' }}, {{ detail.get('hints', [])|length }}/3 Tipps{% if detail.get('solution_unlocked_at') %}, Tipp 4 (Musterlösung){% endif %}<br>
               <small>Beginn: {{ detail.get('started_at') or '–' }} · Ausführungen: {{ detail.get('run_count', 0) }} · erfolgreich: {{ detail.get('successful_run_count', 0) }} · letzte Ausführung: {{ detail.get('last_run_at') or '–' }} · Abschluss: {{ detail.get('completed_at') or '–' }}</small>
-              {% if tid != '1A' %}<br><small>Tipps: {% for hint in detail.get('hints', []) %}{{ hint.number }} ({{ hint.unlocked_at }}){% if not loop.last %}, {% endif %}{% else %}–{% endfor %} · Musterlösung: {{ detail.get('solution_unlocked_at') or '–' }}</small>{% endif %}</p>
+              <br><small>Tipps: {% for hint in detail.get('hints', []) %}{{ hint.number }} ({{ hint.unlocked_at }}){% if not loop.last %}, {% endif %}{% else %}–{% endfor %} · Tipp 4: {{ detail.get('solution_unlocked_at') or '–' }}</small></p>
               {% endfor %}
             </details>
           </td>

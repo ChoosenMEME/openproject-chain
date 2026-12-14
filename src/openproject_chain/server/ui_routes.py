@@ -81,9 +81,15 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
                 "completed": sum(bool(entry.get("completed_at")) for entry in entries),
                 "average_hints": (
                     round(
-                        sum(len(entry.get("hints", [])) for entry in entries) / participant_total, 1
+                        sum(
+                            len(entry.get("hints", []))
+                            + (1 if entry.get("solution_unlocked_at") else 0)
+                            for entry in entries
+                        )
+                        / participant_total,
+                        1,
                     )
-                    if participant_total and task_id != "1A"
+                    if participant_total
                     else 0.0
                 ),
                 "hint_stages": [
