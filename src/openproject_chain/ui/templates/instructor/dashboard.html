@@ -349,50 +349,68 @@
   </div>
   {% if dashboard.participants %}
   <div class="ds-table-wrap">
-    <table class="ds-table">
+    <table class="ds-table opc-matrix-table">
+      <colgroup>
+        <col style="width: 13%;">
+        <col style="width: 19%;">
+        <col style="width: 7%;">
+        <col style="width: 6%;">
+        <col style="width: 6%;">
+        <col style="width: 6%;">
+        <col style="width: 6%;">
+        <col style="width: 6%;">
+        <col style="width: 13%;">
+        <col style="width: 18%;">
+      </colgroup>
       <thead>
         <tr>
-          <th scope="col">Benutzername · OpenProject-Benutzer</th>
+          <th scope="col">Teilnehmer</th>
           <th scope="col">OpenProject</th>
           <th scope="col">Session</th>
           {% for tid in task_ids %}
-          <th scope="col">{{ tid }}</th>
+          <th scope="col" style="text-align: center;">{{ tid }}</th>
           {% endfor %}
-          <th scope="col">Lernfortschritt</th>
+          <th scope="col">Fortschritt</th>
           <th scope="col">Aktionen</th>
         </tr>
       </thead>
       <tbody>
         {% for p in dashboard.participants %}
         <tr>
-          <td><span class="ds-row"><strong>{{ p.display_name }}</strong><span aria-hidden="true">·</span><span>{{ p.openproject_login or "Nicht verknüpft" }}</span></span></td>
-          <td>
-            {% if p.project_id %}<strong>{{ p.project_name }}</strong> <code class="opc-code">#{{ p.project_id }}</code>
+          <td title="{{ p.display_name }} ({{ p.openproject_login or 'Nicht verknüpft' }})">
+            <strong class="opc-truncate">{{ p.display_name }}</strong>
+            <small class="opc-truncate">{{ p.openproject_login or "Nicht verknüpft" }}</small>
+          </td>
+          <td title="{{ p.project_name }}{% if p.project_id %} (#{{ p.project_id }}){% endif %}">
+            {% if p.project_id %}
+            <strong class="opc-truncate-2">{{ p.project_name }}</strong>
+            <code class="opc-code">#{{ p.project_id }}</code>
             {% else %}<span class="ds-status warning">Nicht zugewiesen</span>{% endif %}
             {% for project in p.access_projects if project.project_id == p.project_id or p.project_id == 0 %}
-            {% if p.project_id == 0 %}<small>{{ project.project_name }}</small>{% endif %}
-            <div class="ds-row" aria-label="Vom Client gemeldete Arbeitspaket-Berechtigungen">
-              <span class="ds-status {{ 'success' if project.permissions.read else 'danger' }}">Lesen: {{ 'Ja' if project.permissions.read else 'Nein' }}</span>
-              <span class="ds-status {{ 'success' if project.permissions.create else 'danger' }}">Erstellen: {{ 'Ja' if project.permissions.create else 'Nein' }}</span>
-              <span class="ds-status {{ 'success' if project.permissions.edit else 'danger' }}">Bearbeiten: {{ 'Ja' if project.permissions.edit else 'Nein' }}</span>
-              <span class="ds-status {{ 'success' if project.permissions.delete else 'warning' }}">Löschen: {{ 'Ja' if project.permissions.delete else ('Nein' if project.permissions.delete is sameas false else 'Nicht nachgewiesen') }}</span>
+            {% if p.project_id == 0 %}<small class="opc-truncate">{{ project.project_name }}</small>{% endif %}
+            <div class="ds-row" style="gap: 4px;" aria-label="Vom Client gemeldete Arbeitspaket-Berechtigungen">
+              <span class="ds-status {{ 'success' if project.permissions.read else 'danger' }}" title="Lesen">R:{{ 'Ja' if project.permissions.read else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.create else 'danger' }}" title="Erstellen">C:{{ 'Ja' if project.permissions.create else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.edit else 'danger' }}" title="Bearbeiten">E:{{ 'Ja' if project.permissions.edit else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.delete else 'warning' }}" title="Löschen">D:{{ 'Ja' if project.permissions.delete else ('Nein' if project.permissions.delete is sameas false else '?') }}</span>
             </div>
             {% endfor %}
-            {% if p.project_id and not p.access_projects %}<span class="ds-status warning">Berechtigungen nicht nachgewiesen</span>{% endif %}
+            {% if p.project_id and not p.access_projects %}<small class="muted">Rechte offen</small>{% endif %}
           </td>
           <td>
-            <span class="ds-status {% if p.has_active_session %}success{% endif %}">
+            <span class="ds-status opc-badge-compact {% if p.has_active_session %}success{% endif %}" title="{{ 'Aktiv' if p.has_active_session else 'Offen' }}">
               {{ icon("check" if p.has_active_session else "lock") }}
               <span>{{ "Aktiv" if p.has_active_session else "Offen" }}</span>
             </span>
           </td>
+          {% set short_labels = {'locked': 'Gesp.', 'ready': 'Bereit', 'running': 'Läuft', 'validation_error': 'Fehler', 'waiting_hitl': 'HITL', 'completed': 'OK', 'aborted': 'Abbr.'} %}
           {% for tid in task_ids %}
           {% set st = p.task_statuses[tid] %}
           {% set label, variant, icon_name = get_status_meta(st) %}
           <td>
-            <span class="ds-status {{ variant }}">
+            <span class="ds-status opc-badge-compact {{ variant }}" title="{{ tid }}: {{ label }}">
               {{ icon(icon_name) }}
-              <span>{{ label }}</span>
+              <span>{{ short_labels.get(st, label) }}</span>
             </span>
           </td>
           {% endfor %}
@@ -400,7 +418,7 @@
             {% set progress = learning_progress.get(p.participant_id, {}) %}
             {% set hint_count = (progress.get('1A', {}).get('hints', [])|length) + (progress.get('1B', {}).get('hints', [])|length) + (progress.get('2A', {}).get('hints', [])|length) + (progress.get('2B', {}).get('hints', [])|length) + (progress.get('2C', {}).get('hints', [])|length) %}
             {% set solution_count = (1 if progress.get('1A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('1B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2C', {}).get('solution_unlocked_at') else 0) %}
-            <strong>{{ hint_count }}/15 Tipps · {{ solution_count }}/5 Lösungen</strong>
+            <strong class="opc-truncate">{{ hint_count }}/15 Tipps · {{ solution_count }}/5 Lös.</strong>
             <details><summary>Details</summary>
               {% for tid in task_ids %}
               {% set detail = progress.get(tid, {}) %}
@@ -411,14 +429,14 @@
             </details>
           </td>
           <td>
-            <div class="ds-row">
+            <div class="opc-actions-compact">
               <button type="button" class="ds-btn" data-open-dialog="edit-participant-{{ p.participant_id }}">
                 <span>Bearbeiten</span>
               </button>
               <form method="post" action="/instructor/participants/{{ p.participant_id }}/reset-session">
                 <button type="submit" class="ds-btn" title="Aktive Client-Session widerrufen und einmaligen Wiederherstellungscode ausgeben">
                   {{ icon("refresh") }}
-                  <span>Session zurücksetzen</span>
+                  <span>Session</span>
                 </button>
               </form>
               <form method="post" action="/instructor/seed">

@@ -15,6 +15,7 @@
 {% if not is_unlocked %}
 <div class="opc-banner warning" role="status">Wartet auf Freischaltung durch Dozenten.</div>
 {% else %}
+<div class="task-workspace-grid">
 <section class="ds-card ds-stack">
   <h2>Deine Python-Datei</h2>
   <p>Öffne diese Datei in deinem lokalen Projektordner, ergänze die TODOs und speichere deine Änderungen. Die Codeansicht aktualisiert sich automatisch.</p>
@@ -36,6 +37,34 @@
     </form>
   </div>
 </section>
+
+{% set unlocked_count = help_data.hints|length + (1 if help_data.solution else 0) %}
+<aside class="ds-card ds-stack task-hints-sidebar" aria-label="Gestufte Tipps">
+  <h2>Gestufte Tipps</h2>
+  <p>{{ unlocked_count }} von 4 Tipps verwendet</p>
+  {% for hint in help_data.hints %}
+  <div class="ds-card task-hint-card"><strong>Tipp {{ hint.number }}</strong><pre class="task-output task-hint-text">{{ hint.text }}</pre></div>
+  {% endfor %}
+  {% if help_data.solution %}
+  <div class="ds-card task-hint-card ds-stack">
+    <div class="ds-row" style="justify-content: space-between;">
+      <strong>Tipp 4 (Musterlösung)</strong>
+      <button type="button" class="ds-btn" onclick="navigator.clipboard.writeText(document.getElementById('hint-solution-code').textContent)">Code kopieren</button>
+    </div>
+    <pre class="task-code"><code id="hint-solution-code">{{ help_data.solution }}</code></pre>
+  </div>
+  {% endif %}
+  {% if help_data.hints|length < 3 %}
+  <form method="post" action="/tasks/{{ task_id.lower() }}/hint/{{ help_data.hints|length + 1 }}">
+    <button type="submit" class="ds-btn">Tipp {{ help_data.hints|length + 1 }} freischalten</button>
+  </form>
+  {% elif not help_data.solution %}
+  <form method="post" action="/tasks/{{ task_id.lower() }}/hint/4" onsubmit="return confirm('Tipp 4 enthält die vollständige Musterlösung. Die Freischaltung wird dokumentiert; deine lokale Datei bleibt unverändert. Fortfahren?')">
+    <button type="submit" class="ds-btn">Tipp 4 (Musterlösung) freischalten</button>
+  </form>
+  {% endif %}
+</aside>
+</div>
 
 {% if error %}<div class="opc-banner danger" role="alert">{{ error }}</div>{% endif %}
 {% if task_id == '2C' and pending %}
@@ -119,32 +148,6 @@
   {% if result.stderr %}<h3>Fehler</h3><pre class="task-output">{{ result.stderr }}</pre>{% endif %}
 </section>
 {% endif %}
-{% set unlocked_count = help_data.hints|length + (1 if help_data.solution else 0) %}
-<section class="ds-card ds-stack">
-  <h2>Gestufte Tipps</h2>
-  <p>{{ unlocked_count }} von 4 Tipps verwendet</p>
-  {% for hint in help_data.hints %}
-  <div class="ds-card task-hint-card"><strong>Tipp {{ hint.number }}</strong><pre class="task-output task-hint-text">{{ hint.text }}</pre></div>
-  {% endfor %}
-  {% if help_data.solution %}
-  <div class="ds-card task-hint-card ds-stack">
-    <div class="ds-row" style="justify-content: space-between;">
-      <strong>Tipp 4 (Musterlösung)</strong>
-      <button type="button" class="ds-btn" onclick="navigator.clipboard.writeText(document.getElementById('hint-solution-code').textContent)">Code kopieren</button>
-    </div>
-    <pre class="task-code"><code id="hint-solution-code">{{ help_data.solution }}</code></pre>
-  </div>
-  {% endif %}
-  {% if help_data.hints|length < 3 %}
-  <form method="post" action="/tasks/{{ task_id.lower() }}/hint/{{ help_data.hints|length + 1 }}">
-    <button type="submit" class="ds-btn">Tipp {{ help_data.hints|length + 1 }} freischalten</button>
-  </form>
-  {% elif not help_data.solution %}
-  <form method="post" action="/tasks/{{ task_id.lower() }}/hint/4" onsubmit="return confirm('Tipp 4 enthält die vollständige Musterlösung. Die Freischaltung wird dokumentiert; deine lokale Datei bleibt unverändert. Fortfahren?')">
-    <button type="submit" class="ds-btn">Tipp 4 (Musterlösung) freischalten</button>
-  </form>
-  {% endif %}
-</section>
 <script>
 (() => {
   const task = {{ task_id.lower() | tojson }};

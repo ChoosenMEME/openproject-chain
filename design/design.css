@@ -63,7 +63,7 @@ button,input,select,textarea {font:inherit;} button {cursor:pointer;} :focus-vis
 .ds-nav a:hover,.ds-nav button:hover {background:var(--surface-alt);color:var(--text);} .ds-nav [aria-current="page"] {background:var(--accent-soft);color:var(--accent);font-weight:600;}
 .ds-profile {margin-top:auto;border-top:1px solid var(--border);padding:var(--s4) var(--s2) 0;display:flex;align-items:center;gap:var(--s3);}
 .ds-header {min-height:var(--header);padding:var(--s3) var(--page-pad);background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;}
-.ds-content {padding:var(--page-pad);max-width:1440px;margin:auto;display:grid;gap:var(--s6);}
+.ds-content {padding:var(--page-pad);max-width:min(1600px,94vw);width:100%;margin:auto;display:grid;gap:var(--s6);}
 .ds-page-head {display:flex;justify-content:space-between;align-items:center;gap:var(--s4);flex-wrap:wrap;} .ds-page-head p {margin-top:var(--s1);color:var(--muted-text);}
 .ds-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--s6);}
 .ds-card {background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:var(--card-pad);min-width:0;}
@@ -113,3 +113,22 @@ button,input,select,textarea {font:inherit;} button {cursor:pointer;} :focus-vis
 .task-code-number { color: var(--muted-text); user-select: none; text-align: right; padding-right: var(--s4); }
 .task-token-comment { color: var(--muted-text); }
 .task-token-keyword { color: var(--accent); font-weight: 600; }
+
+/* Side-by-side code and hints layout on desktop/beamer */
+.task-workspace-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 440px); gap: var(--s6); align-items: start; }
+.task-hints-sidebar { position: sticky; top: var(--s4); max-height: calc(100dvh - var(--s8)); overflow-y: auto; }
+.task-hint-card { padding: var(--s4); }
+.task-hint-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 1099px) {
+  .task-workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .task-hints-sidebar { position: static; max-height: none; }
+}
+
+/* Compact instructor progress matrix without horizontal scrolling */
+.opc-matrix-table { table-layout: fixed; width: 100%; white-space: normal; }
+.opc-matrix-table th, .opc-matrix-table td { padding: var(--s2); vertical-align: middle; }
+.opc-truncate { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opc-truncate-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.opc-badge-compact { padding: 2px 6px; font-size: 11px; justify-content: center; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opc-actions-compact { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.opc-actions-compact .ds-btn { min-height: 30px; padding: var(--s1) var(--s2); font-size: 12px; }
