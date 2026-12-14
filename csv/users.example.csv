@@ -1,0 +1,11 @@
+login,first_name,last_name,email,password,display_name,admin,status
+alex,Alex,Nachname,alex.nachname@example.org,CHANGE_ME,Alex Prime,false,active
+kilian,Kilian,Nachname,kilian.nachname@example.org,CHANGE_ME,kreuter,false,active
+cornel,Cornel,Nachname,cornel.nachname@example.org,CHANGE_ME,xCornel,false,active
+juri,Juri,Nachname,juri.nachname@example.org,CHANGE_ME,Juri,false,active
+julian,Julian,Nachname,julian.nachname@example.org,CHANGE_ME,JLS5,false,active
+mario,Mario,Nachname,mario.nachname@example.org,CHANGE_ME,Mario,false,active
+sören,Sören,Nachname,sören.nachname@example.org,CHANGE_ME,Sören,false,active
+mathis,Mathis,Nachname,mathis.nachname@example.org,CHANGE_ME,Mathis,false,active
+jan,Jan,Nachname,jan.nachname@example.org,CHANGE_ME,Jan,false,active
+testuser,Test,User,testuser@example.org,CHANGE_ME,Test User,false,active
