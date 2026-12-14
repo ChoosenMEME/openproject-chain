@@ -41,27 +41,101 @@ def _bootstrap() -> ClientBootstrapResponse:
     )
 
 
-def test_task1a_requires_project_packages_without_tool_errors() -> None:
+def test_task1a_requires_tool_create_agent_packages_and_final_ai() -> None:
     result = TaskExecution(task_id="1A", code_hash="test", status="completed")
     result.events = [
         {
-            "kind": "agent_result",
+            "kind": "task1a_check",
             "data": {
+                "days_until_is_tool": True,
+                "days_until_has_description": True,
+                "used_create_agent": True,
+            },
+        },
+        {
+            "kind": "agent_trace",
+            "data": {
+                "final_answer": "Zusammenfassung",
                 "tool_calls_log": [
                     {"tool_name": "search_work_packages", "result_data": [], "error": None},
-                ]
+                ],
             },
-        }
+        },
     ]
     assert _check_result("1A", result) == "Teilweise korrekt"
 
-    result.events[0]["data"]["tool_calls_log"][0]["result_data"] = [{"id": 104}]
+    result.events[1]["data"]["tool_calls_log"][0]["result_data"] = [{"id": 104}]
     assert _check_result("1A", result) == "Erfolgreich abgeschlossen"
 
-    result.events[0]["data"]["tool_calls_log"].append(
+    result.events[1]["data"]["tool_calls_log"].append(
         {"tool_name": "list_work_package_comments", "error": "Nicht gefunden"}
     )
     assert _check_result("1A", result) == "Teilweise korrekt"
+
+
+def test_task1b_2a_2b_validation_rules() -> None:
+    # 1B: needs_scope_change, ChatPromptTemplate, source=comment
+    r1b = TaskExecution(
+        task_id="1B",
+        code_hash="h",
+        status="completed",
+        events=[
+            {
+                "kind": "task1b_check",
+                "data": {"fields_valid": True, "used_chat_prompt_template": True},
+            },
+            {"kind": "project_context", "data": {"comments": [{"id": 1, "body": "Test"}]}},
+            {
+                "kind": "structured_result",
+                "data": {
+                    "source": {"id": 1, "body": "Test"},
+                    "result": {
+                        "recommendation": "Prüfen",
+                        "priority": "hoch",
+                        "needs_scope_change": True,
+                    },
+                },
+            },
+        ],
+    )
+    assert _check_result("1B", r1b) == "Erfolgreich abgeschlossen"
+
+    # 2A: Annotated[..., operator.add], linear graph, >=2 history entries
+    r2a = TaskExecution(
+        task_id="2A",
+        code_hash="h",
+        status="completed",
+        events=[
+            {"kind": "task2a_check", "data": {"has_add_reducer": True, "is_linear": True}},
+            {
+                "kind": "final_state",
+                "data": {"plan": {"work_packages": []}, "valid": True, "history": ["g", "v"]},
+            },
+        ],
+    )
+    assert _check_result("2A", r2a) == "Erfolgreich abgeschlossen"
+
+    # 2B: cycle + conditional edge + routing check + revisions <= 4
+    r2b = TaskExecution(
+        task_id="2B",
+        code_hash="h",
+        status="completed",
+        events=[
+            {"kind": "routing_check", "data": {"passed": True}},
+            {
+                "kind": "graph_edges",
+                "data": [
+                    {"from": "__start__", "to": "generate", "conditional": False},
+                    {"from": "generate", "to": "validate", "conditional": False},
+                    {"from": "revise", "to": "validate", "conditional": False},
+                    {"from": "validate", "to": "revise", "conditional": True},
+                    {"from": "validate", "to": "__end__", "conditional": True},
+                ],
+            },
+            {"kind": "final_state", "data": {"valid": True, "revisions": 1}},
+        ],
+    )
+    assert _check_result("2B", r2b) == "Erfolgreich abgeschlossen"
 
 
 @pytest.mark.asyncio
@@ -141,7 +215,7 @@ graph = StateGraph(State)
 graph.add_node("approve", approve)
 graph.add_edge(START, "approve")
 graph.add_edge("approve", END)
-app = graph.compile(checkpointer=workshop.checkpointer)
+app = graph.compile(checkpointer=workshop.get_checkpointer())
 workshop.initial_state = lambda: {"value": 42}
 """,
         encoding="utf-8",

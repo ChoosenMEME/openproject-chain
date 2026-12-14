@@ -100,6 +100,7 @@ class TaskExecutor:
                     "WORKSHOP_WORKSPACE_DIR": str(self.workspace.path.resolve()),
                     "WORKSHOP_EVENT_FILE": str(event_path),
                     "WORKSHOP_PROJECT_ID": str(bootstrap.openproject.project_id),
+                    "WORKSHOP_OPENPROJECT_BASE_URL": bootstrap.openproject.base_url,
                     "WORKSHOP_MCP_URL": bootstrap.openproject.mcp_url,
                     "WORKSHOP_MCP_TRANSPORT": bootstrap.openproject.mcp_transport,
                     "WORKSHOP_OPENPROJECT_API_KEY": openproject_api_key,
@@ -108,7 +109,12 @@ class TaskExecutor:
                     "WORKSHOP_LLM_MODEL": self.settings.llm_model,
                     "WORKSHOP_SCENARIO_DATE": bootstrap.scenario.current_date.isoformat(),
                     "WORKSHOP_REMAINING_WORKDAYS": str(bootstrap.scenario.remaining_workdays),
+                    "WORKSHOP_HOURS_PER_WORKDAY": str(bootstrap.scenario.hours_per_workday),
                     "WORKSHOP_CHECKPOINT_PATH": str(self.settings.checkpoints_db_path.resolve()),
+                    "WORKSHOP_SIDE_EFFECTS_PATH": str(self.settings.side_effects_db_path.resolve()),
+                    "WORKSHOP_ALLOW_APPLY": (
+                        "true" if task_id == "2C" and resume_decision is True else "false"
+                    ),
                 }
             )
             if thread_id is not None:

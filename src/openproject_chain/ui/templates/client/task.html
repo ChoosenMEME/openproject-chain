@@ -48,7 +48,7 @@
   {% if pending.values.plan %}
   <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand</th><th>Beschreibung</th><th>Abhängigkeiten</th><th>Zeitraum</th></tr></thead><tbody>
   {% for item in pending.values.plan.work_packages if item.action != 'keep' %}
-  {% set schedule = pending.values.report.calculated_schedule.get(item.ref_id, {}) %}
+  {% set schedule = (pending.values.get('report') or {}).get('calculated_schedule', {}).get(item.ref_id, {}) %}
   <tr><td>{{ item.title }} ({{ item.ref_id }}{% if item.openproject_id %}, #{{ item.openproject_id }}{% endif %})</td><td>{{ item.action }}</td><td>{{ item.effort_days }} AT</td><td>{{ item.description }}</td><td>{{ item.depends_on|join(', ') or '–' }}</td><td>{{ schedule.get('start_date', '–') }} bis {{ schedule.get('due_date', '–') }}</td></tr>
   {% endfor %}
   </tbody></table></div>
@@ -70,39 +70,44 @@
   <h2>Ergebnis</h2>
   <p class="ds-status">{{ check_status }} · {{ 'Veraltet: Code wurde seit der Ausführung geändert' if result.stale else 'Aktuelle Codeversion' }} · {{ result.duration_sec }} s</p>
   {% if task_id == '1A' %}
-    {% set agents = result.events|selectattr('kind', 'equalto', 'agent_result')|list %}
-    {% if agents %}
-    {% set agent = agents[0].data %}
-    <h3>Antwort des MCP-Agenten</h3><div class="task-markdown">{{ agent.raw_text|render_markdown }}</div>
-    <p>Verfügbare Tools: {{ agent.available_tools|join(', ') }} · Aufrufe: {{ agent.tool_calls_log|length }} · Tokens: {{ agent.token_usage.total_tokens }}</p>
-    <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Reihenfolge</th><th>MCP-Tool</th><th>Projektdaten</th></tr></thead><tbody>
-    {% for call in agent.tool_calls_log %}<tr><td>{{ loop.index }}</td><td>{{ call.tool_name }}</td><td>{% if call.error %}<strong>Fehler: {{ call.error }}</strong>{% else %}<details><summary>Daten anzeigen</summary><pre class="task-output">{{ call.result_data|tojson(indent=2) }}</pre></details>{% endif %}</td></tr>{% endfor %}
+    {% set traces = result.events|selectattr('kind', 'equalto', 'agent_trace')|list %}
+    {% if traces %}
+    {% set trace = traces[-1].data %}
+    {% if trace.final_answer %}
+    <h3>Antwort des LangChain-Agenten</h3><div class="task-markdown">{{ trace.final_answer|render_markdown }}</div>
+    {% endif %}
+    <p>Tool-Aufrufe: {{ trace.tool_calls_log|length }} · Tokens: {{ trace.total_tokens }}</p>
+    <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Reihenfolge</th><th>Tool</th><th>Ergebnis</th></tr></thead><tbody>
+    {% for call in trace.tool_calls_log %}<tr><td>{{ loop.index }}</td><td>{{ call.tool_name }}</td><td>{% if call.error %}<strong>Fehler: {{ call.error }}</strong>{% else %}<details><summary>Daten anzeigen</summary><pre class="task-output">{{ call.result_data|tojson(indent=2) }}</pre></details>{% endif %}</td></tr>{% endfor %}
     </tbody></table></div>
     {% endif %}
   {% elif task_id == '1B' %}
     {% set recommendations = result.events|selectattr('kind', 'equalto', 'structured_result')|list %}
     {% if recommendations %}
-    <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Betreuerkommentar</th><th>Empfehlung</th><th>Priorität</th></tr></thead><tbody>
-    {% for item in recommendations %}<tr><td>#{{ item.data.source.work_package_id or '–' }}</td><td>{{ item.data.source.body or item.data.source }}</td><td>{{ item.data.result.recommendation or '–' }}</td><td>{{ item.data.result.priority or 'Unbekannt' }}</td></tr>{% endfor %}
+    <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Betreuerkommentar</th><th>Empfehlung</th><th>Priorität</th><th>Planänderung</th></tr></thead><tbody>
+    {% for item in recommendations %}<tr><td>{{ item.data.source.work_package_title or ('#' ~ (item.data.source.work_package_id or '–')) }}</td><td>{{ item.data.source.body or item.data.source }}</td><td>{{ item.data.result.recommendation or '–' }}</td><td>{{ item.data.result.priority or 'Unbekannt' }}</td><td>{{ 'Ja' if item.data.result.needs_scope_change else 'Nein' }}</td></tr>{% endfor %}
     </tbody></table></div>
     {% endif %}
   {% elif task_id == '2A' %}
-    {% set stages = ['project_context', 'method', 'question', 'plan', 'validation'] %}
-    <div class="ds-grid">
-      {% for stage in stages %}
-      {% set matches = result.events|selectattr('kind', 'equalto', stage)|list %}
-      {% if matches %}<article class="ds-card"><h3>{{ {'project_context': 'OpenProject-Kontext', 'method': 'Forschungsmethode', 'question': 'Forschungsfrage', 'plan': 'Projektplan', 'validation': 'Validierung'}[stage] }}</h3>
-      {% if stage == 'validation' %}<p>Gesamtaufwand: {{ matches[-1].data.total_effort_days }} AT · Kritischer Pfad: {{ matches[-1].data.critical_path_days }} AT · Puffer: {{ matches[-1].data.buffer_days }} AT</p>{% endif %}
-      <pre class="task-output">{{ matches[-1].data|tojson(indent=2) }}</pre></article>{% endif %}
-      {% endfor %}
-    </div>
+    {% set edges = result.events|selectattr('kind', 'equalto', 'graph_edges')|list %}
+    {% set final = result.events|selectattr('kind', 'equalto', 'final_state')|list %}
+    {% if edges %}<h3>Graph-Struktur</h3><div class="ds-row">{% for edge in edges[-1].data %}<span class="ds-status">{{ edge['from'] }} → {{ edge.to }}</span>{% endfor %}</div>{% endif %}
+    {% if final %}
+    {% set st = final[-1].data %}
+    <p>Plan gültig: {{ 'Ja' if st.valid else 'Nein' }} · Fehler: {{ (st.issues or [])|length }}</p>
+    {% if st.history %}<p>Verlauf (Reducer): {{ st.history|join(' → ') }}</p>{% endif %}
+    {% if st.issues %}<ul>{% for issue in st.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% endif %}
+    <pre class="task-output">{{ st.plan|tojson(indent=2) }}</pre>
+    {% endif %}
   {% elif task_id == '2B' %}
     {% set edges = result.events|selectattr('kind', 'equalto', 'graph_edges')|list %}
     {% set nodes = result.events|selectattr('kind', 'equalto', 'node')|list %}
     {% set final = result.events|selectattr('kind', 'equalto', 'final_state')|list %}
     {% if edges %}<h3>Tatsächlicher Graph</h3><div class="ds-row">{% for edge in edges[0].data %}<span class="ds-status">{{ edge['from'] }} → {{ edge.to }}</span>{% endfor %}</div>{% endif %}
     {% if nodes %}<p>Ausgeführte Nodes: {% for node in nodes %}{{ node.data }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
-    {% if final %}<p>Revisionen: {{ final[-1].data.revisions or 0 }} · Plan gültig: {{ 'Ja' if final[-1].data.valid else 'Nein' }}</p><pre class="task-output">{{ final[-1].data|tojson(indent=2) }}</pre>{% endif %}
+    {% if final %}<p>Revisionen: {{ final[-1].data.revisions or 0 }} · Plan gültig: {{ 'Ja' if final[-1].data.valid else 'Nein' }}</p>
+    {% if final[-1].data.history %}<p>Verlauf: {{ final[-1].data.history|join(' → ') }}</p>{% endif %}
+    <pre class="task-output">{{ final[-1].data|tojson(indent=2) }}</pre>{% endif %}
   {% elif task_id == '2C' %}
     {% set checkpoints = result.events|selectattr('kind', 'equalto', 'checkpoint')|list %}
     {% if checkpoints %}<p>Gespeicherter Checkpoint: {{ checkpoints[-1].data.checkpoint_id }}</p>{% endif %}

@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -16,7 +16,6 @@ from fastapi import FastAPI, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sse_starlette.sse import EventSourceResponse
 
-from openproject_chain.client_web.apply_plan import apply_approved_plan
 from openproject_chain.client_web.execution import TaskExecution, TaskExecutor
 from openproject_chain.client_web.session_store import (
     ClientSessionStore,
@@ -34,11 +33,26 @@ from openproject_chain.ui.templating import get_templates
 AccessChecker = Callable[..., OpenProjectAccessStatus]
 
 TASK_INFO = {
-    "1A": ("MCP-Agent untersuchen", "Beobachte echte MCP-Aufrufe auf dein Projekt."),
-    "1B": ("Strukturierte Ausgaben", "Nutze LangChain für Empfehlungen aus Kommentaren."),
-    "2A": ("LCEL-Chain", "Verbinde Planungsrunnables mit | und assign()."),
-    "2B": ("LangGraph-Routing", "Verbinde Nodes und implementiere eine Korrekturschleife."),
-    "2C": ("Freigabe und Checkpoints", "Unterbrich den Graphen für eine Entscheidung."),
+    "1A": (
+        "LangChain Agent & @tool",
+        "Definiere ein eigenes @tool und verbinde es mit OpenProject-MCP-Tools.",
+    ),
+    "1B": (
+        "Prompt-Pipeline & Pydantic",
+        "Nutze ChatPromptTemplate und with_structured_output() für Kommentare.",
+    ),
+    "2A": (
+        "LangGraph State & Node",
+        "Verwende einen State mit Reducer und baue einen linearen StateGraph.",
+    ),
+    "2B": (
+        "LangGraph Zyklus & Limit",
+        "Steuere eine Korrekturschleife mit decide() und recursion_limit.",
+    ),
+    "2C": (
+        "Interrupt & Checkpointer",
+        "Pausiere den Graphen per interrupt() und setze ihn nach Freigabe fort.",
+    ),
 }
 
 
@@ -63,23 +77,46 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
         None,
     )
     if task_id == "1A":
-        agent: Any = next(
-            (event.get("data") for event in events if event.get("kind") == "agent_result"),
+        t1a: Any = next(
+            (event.get("data") for event in events if event.get("kind") == "task1a_check"),
             {},
         )
-        calls = agent.get("tool_calls_log", [])
+        trace: Any = next(
+            (event.get("data") for event in events if event.get("kind") == "agent_trace"),
+            {},
+        )
+        mcp_calls = [
+            event.get("data", {}) for event in events if event.get("kind") == "mcp_tool_call"
+        ]
+        trace_calls = trace.get("tool_calls_log", []) if isinstance(trace, dict) else []
+        calls = mcp_calls or trace_calls
         has_packages = any(
             call.get("tool_name") == "search_work_packages"
+            and not call.get("error")
             and isinstance(call.get("result_data"), list)
             and bool(call["result_data"])
             for call in calls
         )
+        no_errors = not any(call.get("error") for call in calls)
+        has_final_ai = isinstance(trace, dict) and bool(
+            str(trace.get("final_answer") or "").strip()
+        )
+        tools_ok = (
+            isinstance(t1a, dict)
+            and bool(t1a.get("days_until_is_tool"))
+            and bool(t1a.get("days_until_has_description"))
+            and bool(t1a.get("used_create_agent"))
+        )
         return (
             "Erfolgreich abgeschlossen"
-            if has_packages and not any(call.get("error") for call in calls)
+            if tools_ok and has_packages and no_errors and has_final_ai
             else "Teilweise korrekt"
         )
     if task_id == "1B":
+        t1b: Any = next(
+            (event.get("data") for event in events if event.get("kind") == "task1b_check"),
+            {},
+        )
         if not any(event.get("kind") == "project_context" for event in events):
             return "Teilweise korrekt"
         context: Any = next(
@@ -88,41 +125,42 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
         )
         comments = context.get("comments", []) if isinstance(context, dict) else []
         outputs = [
-            event.get("data", {}).get("result", {})
+            event.get("data", {})
             for event in events
             if event.get("kind") == "structured_result"
         ]
-        structured_model = any(
-            event.get("kind") == "structured_model"
-            and {"recommendation", "priority"} <= set(event.get("data", {}).get("fields", []))
-            for event in events
-        )
         if not comments:
             return "Leerzustand: keine Kommentare"
         if (
-            structured_model
+            isinstance(t1b, dict)
+            and bool(t1b.get("fields_valid"))
+            and bool(t1b.get("used_chat_prompt_template"))
             and len(outputs) >= len(comments)
             and all(
-                isinstance(item, dict)
-                and isinstance(item.get("recommendation"), str)
-                and isinstance(item.get("priority"), str)
+                item.get("source") is not None
+                and isinstance(item.get("result"), dict)
+                and isinstance(item["result"].get("recommendation"), str)
+                and item["result"].get("priority") in {"hoch", "mittel", "niedrig"}
+                and isinstance(item["result"].get("needs_scope_change"), bool)
                 for item in outputs
             )
         ):
             return "Erfolgreich abgeschlossen"
         return "Teilweise korrekt"
     if task_id == "2A":
-        chain: Any = next(
-            (event.get("data") for event in events if event.get("kind") == "chain_structure"),
+        t2a: Any = next(
+            (event.get("data") for event in events if event.get("kind") == "task2a_check"),
             {},
         )
         return (
             "Erfolgreich abgeschlossen"
-            if isinstance(final, dict)
-            and {"method", "question", "plan", "report"} <= final.keys()
-            and chain.get("is_lcel_sequence") is True
-            and chain.get("step_count", 0) >= 2
-            and any(event.get("kind") == "validation" for event in events)
+            if isinstance(t2a, dict)
+            and bool(t2a.get("has_add_reducer"))
+            and bool(t2a.get("is_linear"))
+            and isinstance(final, dict)
+            and len(final.get("history", [])) >= 2
+            and bool(final.get("plan"))
+            and isinstance(final.get("valid"), bool)
             else "Teilweise korrekt"
         )
     if task_id == "2B":
@@ -140,13 +178,17 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
             ("validate", "revise"),
             ("validate", "__end__"),
         }
+        has_conditional = any(
+            edge.get("from") == "validate" and bool(edge.get("conditional")) for edge in edges
+        )
         return (
             "Erfolgreich abgeschlossen"
-            if "validate" in [event.get("data") for event in events if event.get("kind") == "node"]
-            and isinstance(final, dict)
+            if isinstance(final, dict)
             and "valid" in final
+            and int(final.get("revisions", 0)) <= 4
             and routing.get("passed") is True
             and expected_edges <= actual_edges
+            and has_conditional
             else "Teilweise korrekt"
         )
     if task_id == "2C":
@@ -317,6 +359,7 @@ def register_task_routes(
                             "values": checkpoint.get("values"),
                             "approved": False,
                             "run_id": run_id,
+                            "created_at": datetime.now(UTC).isoformat(),
                         },
                         ensure_ascii=False,
                         default=str,
@@ -370,6 +413,13 @@ def register_task_routes(
         if not access.ok:
             return await page(request, "2C", access.message)
         if not pending.get("approved"):
+            values = pending.get("values")
+            if decision == "approve" and (
+                not isinstance(values, dict) or values.get("valid") is not True
+            ):
+                return await page(
+                    request, "2C", "Nur gültige Projektpläne können übernommen werden."
+                )
             result = await executor.run(
                 "2C",
                 bootstrap,
@@ -386,7 +436,13 @@ def register_task_routes(
                 None,
             )
             if result.status != "completed" or not isinstance(final, dict):
-                return await page(request, "2C", "Fortsetzung des Workflows fehlgeschlagen.")
+                detail = result.stderr.strip().splitlines()[-1] if result.stderr.strip() else ""
+                msg = (
+                    f"Fortsetzung des Workflows fehlgeschlagen: {detail}"
+                    if detail
+                    else "Fortsetzung des Workflows fehlgeschlagen."
+                )
+                return await page(request, "2C", msg)
             if decision == "reject":
                 path.unlink()
                 with suppress(WorkshopServerError, httpx.HTTPError):
@@ -402,33 +458,22 @@ def register_task_routes(
                 return RedirectResponse(url="/tasks/2c", status_code=303)
             if final.get("approved") is not True:
                 return await page(request, "2C", "Der Workflow hat keine Freigabe bestätigt.")
-            pending["approved"] = True
-            path.write_text(json.dumps(pending, ensure_ascii=False), encoding="utf-8")
-        values = pending["values"]
-        if not isinstance(values, dict) or values.get("valid") is not True:
-            return await page(request, "2C", "Nur gültige Projektpläne können übernommen werden.")
-        try:
-            counts = await apply_approved_plan(
-                base_url=bootstrap.openproject.base_url,
-                mcp_url=bootstrap.openproject.mcp_url,
-                mcp_transport=bootstrap.openproject.mcp_transport,
-                api_key=key,
-                project_id=bootstrap.openproject.project_id,
-                original_context=values["context"],
-                plan_data=values["plan"],
-                current_date=bootstrap.scenario.current_date,
-                remaining_workdays=bootstrap.scenario.remaining_workdays,
-                hours_per_workday=bootstrap.scenario.hours_per_workday,
-                thread_id=pending["thread_id"],
-                audit_path=settings.side_effects_db_path,
+            applied = next(
+                (
+                    event.get("data")
+                    for event in result.events
+                    if event.get("kind") == "applied_changes"
+                ),
+                None,
             )
-        except Exception as exc:
-            return await page(request, "2C", str(exc))
-        path.unlink()
-        latest = executor.latest("2C")
-        if latest is not None:
-            latest.events.append({"kind": "applied_changes", "data": counts})
-            executor.save(latest)
+            if not isinstance(applied, dict):
+                return await page(
+                    request,
+                    "2C",
+                    "Die Node 'apply' (apply_plan_to_openproject) wurde nicht ausgeführt. "
+                    "Bitte Graph-Verdrahtung prüfen.",
+                )
+        path.unlink(missing_ok=True)
         with suppress(WorkshopServerError, httpx.HTTPError):
             await server.report_run(
                 session.session_token,
