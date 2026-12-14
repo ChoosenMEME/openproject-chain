@@ -21,7 +21,11 @@ from openproject_chain.server.database import (
     DuplicateDisplayNameError,
     ServerDatabase,
 )
-from openproject_chain.server.provisioning import ProjectProvisioner
+from openproject_chain.server.provisioning import (
+    ProjectProvisioner,
+    execute_reset_request,
+    reject_reset_request,
+)
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
     create_instructor_session_token,
@@ -106,6 +110,7 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             p.project_id: p.display_name for p in dashboard.participants if p.project_id > 0
         }
         active_sessions = sum(1 for p in dashboard.participants if p.has_active_session)
+        reset_requests = db.list_reset_requests()
         return templates.TemplateResponse(
             request,
             "instructor/dashboard.html",
@@ -114,6 +119,7 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
                 "dashboard": dashboard,
                 "learning_progress": learning_progress,
                 "learning_stats": learning_stats,
+                "reset_requests": reset_requests,
                 "projects": projects,
                 "project_error": project_error,
                 "assignments": assignments,
@@ -388,3 +394,68 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
                 flash_message=f"Seeding fehlgeschlagen: {exc}",
                 flash_variant="danger",
             )
+
+    @fastapi_app.post(
+        "/instructor/reset-requests/{request_id}/execute", response_class=HTMLResponse
+    )
+    async def instructor_execute_reset_form(
+        request: Request,
+        request_id: int,
+    ) -> Response:
+        username = _current_instructor(request)
+        if username is None:
+            return RedirectResponse(url="/instructor/login", status_code=status.HTTP_303_SEE_OTHER)
+        db: ServerDatabase = fastapi_app.state.database
+        prov: ProjectProvisioner = fastapi_app.state.provisioner
+        sse_bus: SSEBroadcaster = fastapi_app.state.broadcaster
+        try:
+            completed = await execute_reset_request(db, prov, sse_bus, request_id)
+        except Exception as exc:
+            return _render_dashboard(
+                request,
+                username,
+                flash_message=f"Projekt-Reset fehlgeschlagen: {exc}",
+                flash_variant="danger",
+            )
+        if completed is None:
+            return _render_dashboard(
+                request,
+                username,
+                flash_message=f"Reset-Anfrage {request_id} nicht gefunden.",
+                flash_variant="danger",
+            )
+        return _render_dashboard(
+            request,
+            username,
+            flash_message=(
+                f"Projekt #{completed.project_id} ({completed.display_name}) wurde auf den "
+                "Ausgangszustand zurückgesetzt."
+            ),
+        )
+
+    @fastapi_app.post("/instructor/reset-requests/{request_id}/reject", response_class=HTMLResponse)
+    async def instructor_reject_reset_form(
+        request: Request,
+        request_id: int,
+    ) -> Response:
+        username = _current_instructor(request)
+        if username is None:
+            return RedirectResponse(url="/instructor/login", status_code=status.HTTP_303_SEE_OTHER)
+        db: ServerDatabase = fastapi_app.state.database
+        sse_bus: SSEBroadcaster = fastapi_app.state.broadcaster
+        rejected = await reject_reset_request(db, sse_bus, request_id)
+        if rejected is None:
+            return _render_dashboard(
+                request,
+                username,
+                flash_message=f"Reset-Anfrage {request_id} nicht gefunden.",
+                flash_variant="danger",
+            )
+        return _render_dashboard(
+            request,
+            username,
+            flash_message=(
+                f"Reset-Anfrage für Projekt #{rejected.project_id} ({rejected.display_name}) "
+                "wurde abgelehnt."
+            ),
+        )

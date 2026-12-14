@@ -18,6 +18,8 @@ from openproject_chain.schemas.api import (
     CourseProjectAccess,
     InstructorDashboardResponse,
     ParticipantMatrixEntry,
+    ProjectResetRequestRecord,
+    ResetRequestStatus,
     RunStatus,
     TaskId,
 )
@@ -180,6 +182,20 @@ class ServerDatabase:
                     answer_json TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     UNIQUE(poll_id, participant_id)
+                );
+                CREATE TABLE IF NOT EXISTS project_reset_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    participant_id INTEGER NOT NULL,
+                    project_id INTEGER NOT NULL,
+                    project_name TEXT NOT NULL DEFAULT '',
+                    reason TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL CHECK (
+                        status IN ('requested', 'resetting', 'completed', 'rejected', 'failed')
+                    ),
+                    error_message TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    resolved_at TEXT
                 );
                 """
             )
@@ -732,7 +748,13 @@ class ServerDatabase:
         """Delete a participant and its associated task run metrics."""
         self._ensure_initialized()
         with contextlib.closing(self._connect()) as conn, conn:
-            for table in ("task_progress", "counted_runs", "task_hints", "task_solutions"):
+            for table in (
+                "task_progress",
+                "counted_runs",
+                "task_hints",
+                "task_solutions",
+                "project_reset_requests",
+            ):
                 conn.execute(f"DELETE FROM {table} WHERE participant_id = ?", (participant_id,))
             conn.execute(
                 "DELETE FROM task_runs WHERE participant_id = ?",
@@ -954,3 +976,132 @@ class ServerDatabase:
             unlocked_tasks=unlocked_tasks,
             participants=entries,
         )
+
+    @staticmethod
+    def _row_to_reset_request(row: sqlite3.Row) -> ProjectResetRequestRecord:
+        return ProjectResetRequestRecord(
+            id=int(row["id"]),
+            participant_id=int(row["participant_id"]),
+            display_name=str(row["display_name"] or ""),
+            project_id=int(row["project_id"]),
+            project_name=str(row["project_name"] or ""),
+            reason=str(row["reason"] or ""),
+            status=cast(ResetRequestStatus, str(row["status"])),
+            error_message=str(row["error_message"]) if row["error_message"] is not None else None,
+            created_at=str(row["created_at"]),
+            updated_at=str(row["updated_at"]),
+            resolved_at=str(row["resolved_at"]) if row["resolved_at"] is not None else None,
+        )
+
+    def create_reset_request(
+        self,
+        participant_id: int,
+        project_id: int,
+        project_name: str,
+        reason: str = "",
+    ) -> ProjectResetRequestRecord:
+        """Create an OpenProject project reset request, returning any open one idempotently."""
+        self._ensure_initialized()
+        cleaned_reason = reason.strip()[:200]
+        now = datetime.now(UTC).isoformat()
+        with contextlib.closing(self._connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute(
+                """
+                SELECT r.*, COALESCE(p.display_name, '') AS display_name
+                FROM project_reset_requests r
+                LEFT JOIN participants p ON p.id = r.participant_id
+                WHERE r.participant_id = ? AND r.status IN ('requested', 'resetting')
+                ORDER BY r.id DESC LIMIT 1
+                """,
+                (participant_id,),
+            ).fetchone()
+            if existing is not None:
+                return self._row_to_reset_request(existing)
+            cursor = conn.execute(
+                """
+                INSERT INTO project_reset_requests (
+                    participant_id, project_id, project_name, reason,
+                    status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 'requested', ?, ?)
+                """,
+                (participant_id, project_id, project_name, cleaned_reason, now, now),
+            )
+            request_id = int(cursor.lastrowid or 0)
+        created = self.get_reset_request(request_id)
+        assert created is not None
+        return created
+
+    def get_reset_request(self, request_id: int) -> ProjectResetRequestRecord | None:
+        """Look up a project reset request by ID."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT r.*, COALESCE(p.display_name, '') AS display_name
+                FROM project_reset_requests r
+                LEFT JOIN participants p ON p.id = r.participant_id
+                WHERE r.id = ?
+                LIMIT 1
+                """,
+                (request_id,),
+            ).fetchone()
+            return self._row_to_reset_request(row) if row is not None else None
+
+    def get_latest_reset_request(self, participant_id: int) -> ProjectResetRequestRecord | None:
+        """Return the most recent project reset request for a participant."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn:
+            row = conn.execute(
+                """
+                SELECT r.*, COALESCE(p.display_name, '') AS display_name
+                FROM project_reset_requests r
+                LEFT JOIN participants p ON p.id = r.participant_id
+                WHERE r.participant_id = ?
+                ORDER BY r.id DESC
+                LIMIT 1
+                """,
+                (participant_id,),
+            ).fetchone()
+            return self._row_to_reset_request(row) if row is not None else None
+
+    def list_reset_requests(self) -> list[ProjectResetRequestRecord]:
+        """List all reset requests with open/active requests first, then newest."""
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn:
+            rows = conn.execute(
+                """
+                SELECT r.*, COALESCE(p.display_name, '') AS display_name
+                FROM project_reset_requests r
+                LEFT JOIN participants p ON p.id = r.participant_id
+                ORDER BY
+                    CASE WHEN r.status IN ('requested', 'resetting') THEN 0 ELSE 1 END,
+                    r.id DESC
+                """
+            ).fetchall()
+        return [self._row_to_reset_request(row) for row in rows]
+
+    def update_reset_request_status(
+        self,
+        request_id: int,
+        status: ResetRequestStatus,
+        *,
+        error_message: str | None = None,
+    ) -> ProjectResetRequestRecord | None:
+        """Update status and resolved timestamp of a project reset request."""
+        self._ensure_initialized()
+        now = datetime.now(UTC).isoformat()
+        resolved_at = now if status in {"completed", "rejected", "failed"} else None
+        with contextlib.closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                """
+                UPDATE project_reset_requests
+                SET status = ?, error_message = ?, updated_at = ?,
+                    resolved_at = COALESCE(?, resolved_at)
+                WHERE id = ?
+                """,
+                (status, error_message, now, resolved_at, request_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_reset_request(request_id)

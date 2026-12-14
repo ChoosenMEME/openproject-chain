@@ -494,6 +494,41 @@ def create_client_app(
                                             if t in TASK_IDS
                                         ]
                                     )
+                                if (
+                                    event_name == "project_reset_completed"
+                                    and isinstance(parsed, dict)
+                                    and (
+                                        parsed.get("participant_id") == session.participant_id
+                                        or (
+                                            session.openproject.project_id > 0
+                                            and parsed.get("project_id")
+                                            == session.openproject.project_id
+                                        )
+                                    )
+                                ):
+                                    pending_file = (
+                                        cfg.data_dir
+                                        / f"task_2c_pending_{session.participant_id}.json"
+                                    )
+                                    if pending_file.is_file():
+                                        pending_data = json.loads(
+                                            pending_file.read_text(encoding="utf-8")
+                                        )
+                                        pending_data["stale_due_to_reset"] = True
+                                        pending_file.write_text(
+                                            json.dumps(pending_data, ensure_ascii=False),
+                                            encoding="utf-8",
+                                        )
+                                    latest_2c = cfg.data_dir / "task_2c_latest.json"
+                                    if latest_2c.is_file():
+                                        latest_data = json.loads(
+                                            latest_2c.read_text(encoding="utf-8")
+                                        )
+                                        latest_data["stale"] = True
+                                        latest_2c.write_text(
+                                            json.dumps(latest_data, ensure_ascii=False),
+                                            encoding="utf-8",
+                                        )
                             yield {"event": event_name, "data": data_str}
             except httpx.HTTPError:
                 return
@@ -501,14 +536,44 @@ def create_client_app(
         return EventSourceResponse(_stream(), ping=15)
 
     @fastapi_app.get("/dashboard", response_class=HTMLResponse)
-    async def dashboard_page(request: Request) -> Response:
+    async def dashboard_page(request: Request, flash: str | None = None) -> Response:
         session, bootstrap, is_offline = await resolve_client_state(store, srv)
         if session is None or bootstrap is None:
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        reset_request = None
+        if not is_offline:
+            with suppress(WorkshopServerError, httpx.HTTPError):
+                reset_request = await srv.get_project_reset_status(session.session_token)
         return templates.TemplateResponse(
             request,
             "client/dashboard.html",
-            _base_ctx(bootstrap, is_offline, "dashboard", session),
+            {
+                **_base_ctx(bootstrap, is_offline, "dashboard", session),
+                "reset_request": reset_request,
+                "flash_message": flash,
+            },
+        )
+
+    @fastapi_app.post("/project/reset-request")
+    async def request_project_reset_submit(reason: str = Form("")) -> Response:
+        session, bootstrap, is_offline = await resolve_client_state(store, srv)
+        if session is None or bootstrap is None:
+            return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
+        if is_offline or bootstrap.openproject.project_id <= 0:
+            return RedirectResponse(
+                url="/dashboard?flash=Projekt-Reset+derzeit+nicht+möglich.",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        try:
+            await srv.request_project_reset(session.session_token, reason=reason)
+        except (WorkshopServerError, httpx.HTTPError) as exc:
+            return RedirectResponse(
+                url=f"/dashboard?flash=Anfrage+fehlgeschlagen:+{quote(str(exc))}",
+                status_code=status.HTTP_303_SEE_OTHER,
+            )
+        return RedirectResponse(
+            url="/dashboard?flash=OpenProject-Projekt-Reset+angefragt.",
+            status_code=status.HTTP_303_SEE_OTHER,
         )
 
     register_task_routes(fastapi_app, cfg, store, srv, checker, _base_ctx)

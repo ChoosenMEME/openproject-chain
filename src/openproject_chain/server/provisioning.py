@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal, Protocol
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from openproject_chain.clients.openproject_mcp import AuthScheme
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
@@ -13,7 +14,11 @@ from openproject_chain.clients.seeding import (
     seed_stage_2,
 )
 from openproject_chain.config import ServerSettings
-from openproject_chain.schemas.api import CourseProject
+from openproject_chain.schemas.api import CourseProject, ProjectResetRequestRecord, SSEEventPayload
+
+if TYPE_CHECKING:
+    from openproject_chain.server.database import ServerDatabase
+    from openproject_chain.server.sse import SSEBroadcaster
 
 
 class ProjectProvisioner(Protocol):
@@ -84,3 +89,92 @@ class OpenProjectProvisioner:
                     reset_first=True,
                 )
             return seed_stage_2(client, project_id)
+
+
+async def execute_reset_request(
+    db: ServerDatabase,
+    prov: ProjectProvisioner,
+    sse_bus: SSEBroadcaster,
+    request_id: int,
+) -> ProjectResetRequestRecord | None:
+    """Reset only the requesting participant's OpenProject project to Stage 1 and broadcast SSE."""
+    req = db.get_reset_request(request_id)
+    if req is None:
+        return None
+    if req.project_id <= 0:
+        raise ValueError("Teilnehmer hat kein zugewiesenes OpenProject-Projekt.")
+    resetting = db.update_reset_request_status(request_id, "resetting")
+    assert resetting is not None
+    await sse_bus.broadcast(
+        SSEEventPayload(
+            event="project_reset_updated",
+            participant_id=resetting.participant_id,
+            project_id=resetting.project_id,
+            reset_request_id=resetting.id,
+            reset_status="resetting",
+            unlocked_tasks=db.get_unlocked_tasks(),
+            message=f"Projekt #{resetting.project_id} wird zurückgesetzt …",
+            timestamp=datetime.now(UTC),
+        )
+    )
+    try:
+        prov.seed_project(resetting.project_id, "stage_1")
+    except Exception as exc:
+        failed = db.update_reset_request_status(
+            request_id, "failed", error_message=str(exc)
+        )
+        assert failed is not None
+        await sse_bus.broadcast(
+            SSEEventPayload(
+                event="project_reset_updated",
+                participant_id=failed.participant_id,
+                project_id=failed.project_id,
+                reset_request_id=failed.id,
+                reset_status="failed",
+                unlocked_tasks=db.get_unlocked_tasks(),
+                message=f"Projekt-Reset für #{failed.project_id} fehlgeschlagen.",
+                timestamp=datetime.now(UTC),
+            )
+        )
+        raise
+    completed = db.update_reset_request_status(request_id, "completed")
+    assert completed is not None
+    await sse_bus.broadcast(
+        SSEEventPayload(
+            event="project_reset_completed",
+            participant_id=completed.participant_id,
+            project_id=completed.project_id,
+            reset_request_id=completed.id,
+            reset_status="completed",
+            unlocked_tasks=db.get_unlocked_tasks(),
+            message=(
+                f"Projekt #{completed.project_id} wurde auf den Ausgangszustand zurückgesetzt."
+            ),
+            timestamp=datetime.now(UTC),
+        )
+    )
+    return completed
+
+
+async def reject_reset_request(
+    db: ServerDatabase,
+    sse_bus: SSEBroadcaster,
+    request_id: int,
+) -> ProjectResetRequestRecord | None:
+    """Reject a participant's project reset request and broadcast SSE."""
+    rejected = db.update_reset_request_status(request_id, "rejected")
+    if rejected is None:
+        return None
+    await sse_bus.broadcast(
+        SSEEventPayload(
+            event="project_reset_updated",
+            participant_id=rejected.participant_id,
+            project_id=rejected.project_id,
+            reset_request_id=rejected.id,
+            reset_status="rejected",
+            unlocked_tasks=db.get_unlocked_tasks(),
+            message=f"Projekt-Reset für #{rejected.project_id} wurde abgelehnt.",
+            timestamp=datetime.now(UTC),
+        )
+    )
+    return rejected

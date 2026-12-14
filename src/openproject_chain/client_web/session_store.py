@@ -24,6 +24,8 @@ from openproject_chain.schemas.api import (
     ClientSessionResponse,
     CourseProject,
     CourseProjectAccess,
+    ProjectResetRequestCreate,
+    ProjectResetRequestRecord,
     TaskId,
     WorkPackagePermissions,
     validate_openproject_base_url,
@@ -582,6 +584,35 @@ class WorkshopServerClient:
             )
         if resp.status_code >= 400:
             raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
+
+    async def get_project_reset_status(
+        self, session_token: str
+    ) -> ProjectResetRequestRecord | None:
+        """Fetch the latest OpenProject project reset request for this participant."""
+        async with self._client() as client:
+            resp = await client.get(
+                "/api/v1/client/project-reset",
+                headers={"Authorization": f"Bearer {session_token}"},
+            )
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
+        raw = resp.json().get("request")
+        return ProjectResetRequestRecord.model_validate(raw) if raw is not None else None
+
+    async def request_project_reset(
+        self, session_token: str, reason: str = ""
+    ) -> ProjectResetRequestRecord:
+        """Submit an OpenProject project reset request to the workshop server."""
+        req = ProjectResetRequestCreate(reason=reason)
+        async with self._client() as client:
+            resp = await client.post(
+                "/api/v1/client/project-reset",
+                headers={"Authorization": f"Bearer {session_token}"},
+                json=req.model_dump(mode="json"),
+            )
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
+        return ProjectResetRequestRecord.model_validate(resp.json())
 
 
 async def resolve_client_state(

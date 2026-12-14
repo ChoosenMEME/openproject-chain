@@ -249,6 +249,32 @@ def register_task_routes(
             pending = json.loads(pending_path(session.participant_id).read_text(encoding="utf-8"))
             if pending.get("code_hash") != code_hash:
                 pending = None
+            elif pending.get("stale_due_to_reset"):
+                pending = None
+                if error is None:
+                    error = (
+                        "Das OpenProject-Projekt wurde zurückgesetzt. Der gespeicherte "
+                        "Checkpoint ist veraltet – bitte Planung neu starten."
+                    )
+            elif not offline:
+                with suppress(WorkshopServerError, httpx.HTTPError):
+                    latest_reset = await server.get_project_reset_status(session.session_token)
+                    if (
+                        latest_reset is not None
+                        and latest_reset.status == "completed"
+                        and latest_reset.resolved_at
+                        and latest_reset.resolved_at > str(pending.get("created_at") or "")
+                    ):
+                        pending["stale_due_to_reset"] = True
+                        pending_path(session.participant_id).write_text(
+                            json.dumps(pending, ensure_ascii=False), encoding="utf-8"
+                        )
+                        pending = None
+                        if error is None:
+                            error = (
+                                "Das OpenProject-Projekt wurde zurückgesetzt. Der gespeicherte "
+                                "Checkpoint ist veraltet – bitte Planung neu starten."
+                            )
         help_data: dict[str, Any] = {
             "hints": [],
             "solution": None,
@@ -402,6 +428,31 @@ def register_task_routes(
         if not path.exists():
             return await page(request, "2C", "Kein pausierter Workflow vorhanden.")
         pending = json.loads(path.read_text(encoding="utf-8"))
+        if pending.get("stale_due_to_reset"):
+            return await page(
+                request,
+                "2C",
+                "Das OpenProject-Projekt wurde zurückgesetzt. Der gespeicherte "
+                "Checkpoint ist veraltet – bitte Planung neu starten.",
+                409,
+            )
+        with suppress(WorkshopServerError, httpx.HTTPError):
+            latest_reset = await server.get_project_reset_status(session.session_token)
+            if (
+                latest_reset is not None
+                and latest_reset.status == "completed"
+                and latest_reset.resolved_at
+                and latest_reset.resolved_at > str(pending.get("created_at") or "")
+            ):
+                pending["stale_due_to_reset"] = True
+                path.write_text(json.dumps(pending, ensure_ascii=False), encoding="utf-8")
+                return await page(
+                    request,
+                    "2C",
+                    "Das OpenProject-Projekt wurde zurückgesetzt. Der gespeicherte "
+                    "Checkpoint ist veraltet – bitte Planung neu starten.",
+                    409,
+                )
         if pending["code_hash"] != workspace.read("2C")[1]:
             return await page(request, "2C", "Code wurde geändert. Bitte Planung neu starten.")
         if decision not in {"approve", "reject"}:

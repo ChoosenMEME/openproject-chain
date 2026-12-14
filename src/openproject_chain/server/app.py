@@ -32,6 +32,8 @@ from openproject_chain.schemas.api import (
     InstructorTaskToggleRequest,
     OpenProjectBootstrapConfig,
     OpenProjectIdentityUpdate,
+    ProjectResetRequestCreate,
+    ProjectResetRequestRecord,
     ScenarioBootstrapConfig,
     SSEEventPayload,
     TaskId,
@@ -46,7 +48,12 @@ from openproject_chain.server.poll_routes import register_poll_api
 from openproject_chain.server.poll_service import PollService
 from openproject_chain.server.poll_ui_routes import register_poll_ui
 from openproject_chain.server.polls import PollRepository
-from openproject_chain.server.provisioning import OpenProjectProvisioner, ProjectProvisioner
+from openproject_chain.server.provisioning import (
+    OpenProjectProvisioner,
+    ProjectProvisioner,
+    execute_reset_request,
+    reject_reset_request,
+)
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
     RateLimiter,
@@ -597,6 +604,103 @@ def create_server_app(
             "count": len(results),
             "results": results,
         }
+
+    @fastapi_app.get("/api/v1/client/project-reset")
+    def get_client_project_reset(
+        participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
+    ) -> dict[str, Any]:
+        """Return the latest project reset request for the authenticated participant."""
+        latest = db.get_latest_reset_request(participant.id)
+        return {"request": latest.model_dump(mode="json") if latest is not None else None}
+
+    @fastapi_app.post(
+        "/api/v1/client/project-reset",
+        response_model=ProjectResetRequestRecord,
+    )
+    async def request_client_project_reset(
+        body: ProjectResetRequestCreate,
+        participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
+    ) -> ProjectResetRequestRecord:
+        """Create a project reset request and notify the instructor dashboard via SSE."""
+        if participant.project_id <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Kein OpenProject-Projekt zugewiesen.",
+            )
+        req = db.create_reset_request(
+            participant.id,
+            participant.project_id,
+            participant.project_name,
+            body.reason,
+        )
+        await sse_bus.broadcast(
+            SSEEventPayload(
+                event="project_reset_requested",
+                participant_id=participant.id,
+                project_id=participant.project_id,
+                reset_request_id=req.id,
+                reset_status=req.status,
+                unlocked_tasks=db.get_unlocked_tasks(),
+                message=(
+                    f"{participant.display_name} hat einen Reset für "
+                    f"Projekt #{participant.project_id} angefragt."
+                ),
+                timestamp=datetime.now(UTC),
+            )
+        )
+        return req
+
+    @fastapi_app.get(
+        "/api/v1/instructor/reset-requests",
+        response_model=list[ProjectResetRequestRecord],
+    )
+    def list_instructor_reset_requests(
+        _instructor: str = Depends(_require_instructor),
+    ) -> list[ProjectResetRequestRecord]:
+        """List all participant project reset requests."""
+        return db.list_reset_requests()
+
+    @fastapi_app.post(
+        "/api/v1/instructor/reset-requests/{request_id}/execute",
+        response_model=ProjectResetRequestRecord,
+    )
+    async def execute_instructor_reset_request(
+        request_id: int,
+        _instructor: str = Depends(_require_instructor),
+    ) -> ProjectResetRequestRecord:
+        """Reset only the requesting participant's OpenProject project to initial Stage 1."""
+        try:
+            completed = await execute_reset_request(db, prov, sse_bus, request_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Projekt-Reset fehlgeschlagen: {exc}",
+            ) from exc
+        if completed is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Reset-Anfrage {request_id} nicht gefunden.",
+            )
+        return completed
+
+    @fastapi_app.post(
+        "/api/v1/instructor/reset-requests/{request_id}/reject",
+        response_model=ProjectResetRequestRecord,
+    )
+    async def reject_instructor_reset_request(
+        request_id: int,
+        _instructor: str = Depends(_require_instructor),
+    ) -> ProjectResetRequestRecord:
+        """Reject a participant's project reset request."""
+        rejected = await reject_reset_request(db, sse_bus, request_id)
+        if rejected is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Reset-Anfrage {request_id} nicht gefunden.",
+            )
+        return rejected
 
     return fastapi_app
 

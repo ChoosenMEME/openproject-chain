@@ -219,6 +219,31 @@ class InstructorSeedRequest(BaseModel):
     participant_ids: list[int] | None = None
 
 
+ResetRequestStatus = Literal["requested", "resetting", "completed", "rejected", "failed"]
+
+
+class ProjectResetRequestCreate(BaseModel):
+    """Payload for POST /api/v1/client/project-reset."""
+
+    reason: str = Field(default="", max_length=200)
+
+
+class ProjectResetRequestRecord(BaseModel):
+    """Persisted OpenProject project reset request."""
+
+    id: int
+    participant_id: int
+    display_name: str = ""
+    project_id: int
+    project_name: str = ""
+    reason: str = ""
+    status: ResetRequestStatus
+    error_message: str | None = None
+    created_at: str
+    updated_at: str
+    resolved_at: str | None = None
+
+
 class SSEEventPayload(BaseModel):
     """Structured SSE event pushed to connected clients."""
 
@@ -230,6 +255,9 @@ class SSEEventPayload(BaseModel):
         "poll_closed",
         "poll_results_updated",
         "progress_updated",
+        "project_reset_requested",
+        "project_reset_updated",
+        "project_reset_completed",
     ]
     task_id: TaskId | None = None
     message: str | None = None
@@ -237,6 +265,10 @@ class SSEEventPayload(BaseModel):
     poll_id: int | None = None
     answered_count: int | None = None
     participant_count: int | None = None
+    participant_id: int | None = None
+    project_id: int | None = None
+    reset_request_id: int | None = None
+    reset_status: ResetRequestStatus | None = None
     timestamp: datetime
 
 

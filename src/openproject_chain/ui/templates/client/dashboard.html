@@ -13,7 +13,33 @@
     <p>Ein Kursprojekt wird noch vom Dozenten zugewiesen.</p>
     {% endif %}
   </div>
+  {% if bootstrap.openproject.project_id > 0 and not is_offline %}
+  <div class="ds-row">
+    {% if reset_request %}
+      {% set reset_labels = {
+        'requested': ('Angefragt', 'warning'),
+        'resetting': ('Wird zurückgesetzt', 'progress'),
+        'completed': ('Zurückgesetzt', 'success'),
+        'rejected': ('Abgelehnt', 'danger'),
+        'failed': ('Fehlgeschlagen', 'danger')
+      } %}
+      {% set r_label, r_variant = reset_labels.get(reset_request.status, (reset_request.status, '')) %}
+      <span class="ds-status {{ r_variant }}" id="project-reset-status">Reset: {{ r_label }}</span>
+    {% endif %}
+    <button type="button" class="ds-btn" data-open-dialog="project-reset-dialog" {% if reset_request and reset_request.status in ('requested', 'resetting') %}disabled{% endif %}>
+      {{ icon("refresh") }}
+      <span>OpenProject-Projekt-Reset anfragen</span>
+    </button>
+  </div>
+  {% endif %}
 </div>
+
+{% if flash_message %}
+<div class="opc-banner success ds-row" role="status">
+  {{ icon("check") }}
+  <span>{{ flash_message }}</span>
+</div>
+{% endif %}
 
 {% if is_offline %}
 <div class="opc-banner warning ds-row" role="status">
@@ -94,4 +120,27 @@
     </table>
   </div>
 </section>
+{% endblock %}
+
+{% block dialogs %}
+{% if bootstrap.openproject.project_id > 0 and not is_offline %}
+<dialog id="project-reset-dialog" class="ds-dialog" aria-labelledby="project-reset-title">
+  <form method="post" action="/project/reset-request" class="ds-stack">
+    <h2 id="project-reset-title">OpenProject-Projekt-Reset anfragen?</h2>
+    <p class="muted">
+      Dein zugewiesenes Projekt <code class="opc-code">#{{ bootstrap.openproject.project_id }}</code>
+      ({{ bootstrap.openproject.project_name }}) wird durch den Dozenten auf den ursprünglichen Ausgangszustand
+      (Arbeitspakete &amp; Kommentare) zurückgesetzt. Bestehende 2C-Checkpoints werden danach als veraltet markiert.
+    </p>
+    <div class="ds-field">
+      <label for="reset_reason">Kurzer Grund (optional)</label>
+      <input id="reset_reason" name="reason" type="text" class="ds-input" maxlength="200" placeholder="z. B. Arbeitspakete versehentlich gelöscht">
+    </div>
+    <div class="ds-row opc-inline-end">
+      <button type="button" class="ds-btn" data-close-dialog>Abbrechen</button>
+      <button type="submit" class="ds-btn ds-btn-primary">Reset anfragen</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
 {% endblock %}

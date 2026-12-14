@@ -149,6 +149,21 @@
     source.addEventListener("task_unlocked", onTaskEvent);
     source.addEventListener("task_locked", onTaskEvent);
     source.addEventListener("announcement", onTaskEvent);
+    function onResetEvent(ev) {
+      try {
+        var payload = JSON.parse(ev.data || "{}");
+        if (payload.message) {
+          showToast(payload.message);
+        }
+        window.setTimeout(function () {
+          window.location.reload();
+        }, 450);
+      } catch (_err) {
+        /* ignore malformed SSE payload */
+      }
+    }
+    source.addEventListener("project_reset_updated", onResetEvent);
+    source.addEventListener("project_reset_completed", onResetEvent);
     source.addEventListener("poll_opened", function (ev) {
       try {
         var payload = JSON.parse(ev.data || "{}");

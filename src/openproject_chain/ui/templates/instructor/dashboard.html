@@ -18,6 +18,10 @@
     {{ icon("database") }}
     <span>Teilnehmer &amp; Szenario</span>
   </a>
+  <a href="/instructor#reset-requests-section">
+    {{ icon("refresh") }}
+    <span>Projekt-Resets</span>
+  </a>
   <a href="/instructor#participants-section">
     {{ icon("users") }}
     <span>Teilnehmer-Matrix</span>
@@ -94,6 +98,69 @@
     <p class="ds-metric">{{ dashboard.unlocked_tasks|length }} / 5</p>
     <small>Sofortiger SSE-Push an alle Clients</small>
   </article>
+</section>
+
+<section id="reset-requests-section" class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <div>
+      <h2>Projekt-Reset-Anfragen</h2>
+      <small>Eingehende Anfragen von Teilnehmenden zum Zurücksetzen ihres zugewiesenen OpenProject-Projekts auf den Ausgangszustand.</small>
+    </div>
+  </div>
+  {% if reset_requests %}
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <thead>
+        <tr>
+          <th scope="col">Teilnehmer</th>
+          <th scope="col">Projekt</th>
+          <th scope="col">Grund</th>
+          <th scope="col">Zeitstempel</th>
+          <th scope="col">Status</th>
+          <th scope="col">Aktion</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in reset_requests %}
+        {% set reset_labels = {
+          'requested': ('Angefragt', 'warning'),
+          'resetting': ('Wird zurückgesetzt', 'progress'),
+          'completed': ('Zurückgesetzt', 'success'),
+          'rejected': ('Abgelehnt', 'danger'),
+          'failed': ('Fehlgeschlagen', 'danger')
+        } %}
+        {% set r_label, r_variant = reset_labels.get(req.status, (req.status, '')) %}
+        <tr>
+          <td><strong>{{ req.display_name or ('#' ~ req.participant_id) }}</strong></td>
+          <td>{{ req.project_name or ('Projekt #' ~ req.project_id) }} <code class="opc-code">#{{ req.project_id }}</code></td>
+          <td>{{ req.reason or '–' }}</td>
+          <td><small>{{ req.created_at[:19].replace('T', ' ') }} UTC</small></td>
+          <td>
+            <span class="ds-status {{ r_variant }}">{{ r_label }}</span>
+            {% if req.error_message %}<br><small class="opc-error-text">{{ req.error_message }}</small>{% endif %}
+          </td>
+          <td>
+            {% if req.status in ('requested', 'failed') %}
+            <div class="ds-row">
+              <form method="post" action="/instructor/reset-requests/{{ req.id }}/execute">
+                <button type="submit" class="ds-btn ds-btn-primary">Reset ausführen</button>
+              </form>
+              <form method="post" action="/instructor/reset-requests/{{ req.id }}/reject">
+                <button type="submit" class="ds-btn">Ablehnen</button>
+              </form>
+            </div>
+            {% else %}
+            <small class="muted">Erledigt</small>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Keine offenen oder bisherigen Projekt-Reset-Anfragen.</p>
+  {% endif %}
 </section>
 
 <section id="tasks-section" class="ds-card ds-stack">
@@ -208,6 +275,69 @@
       </form>
     </div>
   </article>
+</section>
+
+<section id="reset-requests-section" class="ds-card ds-stack">
+  <div class="ds-card-head">
+    <div>
+      <h2>Projekt-Reset-Anfragen</h2>
+      <small>Eingehende Anfragen von Teilnehmenden zum Zurücksetzen ihres zugewiesenen OpenProject-Projekts auf den Ausgangszustand.</small>
+    </div>
+  </div>
+  {% if reset_requests %}
+  <div class="ds-table-wrap">
+    <table class="ds-table">
+      <thead>
+        <tr>
+          <th scope="col">Teilnehmer</th>
+          <th scope="col">Projekt</th>
+          <th scope="col">Grund</th>
+          <th scope="col">Zeitstempel</th>
+          <th scope="col">Status</th>
+          <th scope="col">Aktion</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in reset_requests %}
+        {% set reset_labels = {
+          'requested': ('Angefragt', 'warning'),
+          'resetting': ('Wird zurückgesetzt', 'progress'),
+          'completed': ('Zurückgesetzt', 'success'),
+          'rejected': ('Abgelehnt', 'danger'),
+          'failed': ('Fehlgeschlagen', 'danger')
+        } %}
+        {% set r_label, r_variant = reset_labels.get(req.status, (req.status, '')) %}
+        <tr>
+          <td><strong>{{ req.display_name or ('#' ~ req.participant_id) }}</strong></td>
+          <td>{{ req.project_name or ('Projekt #' ~ req.project_id) }} <code class="opc-code">#{{ req.project_id }}</code></td>
+          <td>{{ req.reason or '–' }}</td>
+          <td><small>{{ req.created_at[:19].replace('T', ' ') }} UTC</small></td>
+          <td>
+            <span class="ds-status {{ r_variant }}">{{ r_label }}</span>
+            {% if req.error_message %}<br><small class="opc-error-text">{{ req.error_message }}</small>{% endif %}
+          </td>
+          <td>
+            {% if req.status in ('requested', 'failed') %}
+            <div class="ds-row">
+              <form method="post" action="/instructor/reset-requests/{{ req.id }}/execute">
+                <button type="submit" class="ds-btn ds-btn-primary">Reset ausführen</button>
+              </form>
+              <form method="post" action="/instructor/reset-requests/{{ req.id }}/reject">
+                <button type="submit" class="ds-btn">Ablehnen</button>
+              </form>
+            </div>
+            {% else %}
+            <small class="muted">Erledigt</small>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Keine offenen oder bisherigen Projekt-Reset-Anfragen.</p>
+  {% endif %}
 </section>
 
 <section id="participants-section" class="ds-card ds-stack">
@@ -357,9 +487,13 @@
 {% block scripts %}
 <script>
 const progressEvents = new EventSource('/api/v1/instructor/events');
-progressEvents.addEventListener('progress_updated', () => {
+function reloadInstructorIfIdle() {
   if (!document.querySelector('dialog[open]')) window.location.assign('/instructor');
-});
+}
+progressEvents.addEventListener('progress_updated', reloadInstructorIfIdle);
+progressEvents.addEventListener('project_reset_requested', reloadInstructorIfIdle);
+progressEvents.addEventListener('project_reset_updated', reloadInstructorIfIdle);
+progressEvents.addEventListener('project_reset_completed', reloadInstructorIfIdle);
 </script>
 {% endblock %}
 
