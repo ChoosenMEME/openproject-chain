@@ -120,9 +120,7 @@ async def execute_reset_request(
     try:
         prov.seed_project(resetting.project_id, "stage_1")
     except Exception as exc:
-        failed = db.update_reset_request_status(
-            request_id, "failed", error_message=str(exc)
-        )
+        failed = db.update_reset_request_status(request_id, "failed", error_message=str(exc))
         assert failed is not None
         await sse_bus.broadcast(
             SSEEventPayload(

@@ -328,9 +328,7 @@ def check_plan_rules(plan: Any, context: Any = None) -> list[str]:
     _LAST_VALIDATION_REPORT = report
     _event("validation", report)
     return [
-        f"[{issue.code}] {issue.message}"
-        for issue in report.issues
-        if issue.severity == "error"
+        f"[{issue.code}] {issue.message}" for issue in report.issues if issue.severity == "error"
     ]
 
 
@@ -452,8 +450,7 @@ def emit_trace(messages: list[Any]) -> None:
         content = getattr(msg, "content", msg)
         if isinstance(content, list):
             text_parts = [
-                part.get("text", "") if isinstance(part, dict) else str(part)
-                for part in content
+                part.get("text", "") if isinstance(part, dict) else str(part) for part in content
             ]
             content_text = "\n".join(part for part in text_parts if part).strip()
         else:

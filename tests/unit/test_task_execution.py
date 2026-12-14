@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -234,3 +235,76 @@ workshop.initial_state = lambda: {"value": 42}
     assert resumed.status == "completed"
     final = next(event["data"] for event in resumed.events if event["kind"] == "final_state")
     assert final["approved"] is True
+
+
+def _make_1b_result(comments: list[dict[str, Any]], outputs: list[dict[str, Any]]) -> TaskExecution:
+    return TaskExecution(
+        task_id="1B",
+        code_hash="h",
+        status="completed",
+        events=[
+            {
+                "kind": "task1b_check",
+                "data": {"fields_valid": True, "used_chat_prompt_template": True},
+            },
+            {"kind": "project_context", "data": {"comments": comments}},
+            *[{"kind": "structured_result", "data": item} for item in outputs],
+        ],
+    )
+
+
+def _rec_payload(comment_id: Any, *, source_override: Any = ...) -> dict[str, Any]:
+    source = (
+        {"id": comment_id, "body": f"Kommentar {comment_id}"}
+        if source_override is ...
+        else source_override
+    )
+    return {
+        "source": source,
+        "result": {
+            "recommendation": "Prüfen",
+            "priority": "hoch",
+            "needs_scope_change": True,
+        },
+    }
+
+
+def test_task1b_validation_rejects_missing_duplicate_unknown_and_invalid_sources() -> None:
+    comments = [{"id": 10, "body": "A"}, {"id": 20, "body": "B"}]
+
+    # Valid: each comment evaluated exactly once
+    valid = _make_1b_result(comments, [_rec_payload(10), _rec_payload(20)])
+    assert _check_result("1B", valid) == "Erfolgreich abgeschlossen"
+
+    # Empty project comments -> empty state
+    empty = _make_1b_result([], [])
+    assert _check_result("1B", empty) == "Leerzustand: keine Kommentare"
+
+    # Empty project comments with unexpected output -> rejected
+    empty_with_output = _make_1b_result([], [_rec_payload(10)])
+    assert _check_result("1B", empty_with_output) == "Teilweise korrekt"
+
+    # Missing comment ID
+    missing = _make_1b_result(comments, [_rec_payload(10)])
+    assert _check_result("1B", missing) == "Teilweise korrekt"
+
+    # Duplicate comment ID (same total count as comments, missing 20)
+    duplicate_same_len = _make_1b_result(comments, [_rec_payload(10), _rec_payload(10)])
+    assert _check_result("1B", duplicate_same_len) == "Teilweise korrekt"
+
+    # Duplicate comment ID (all IDs present plus an extra duplicate)
+    duplicate_extra = _make_1b_result(
+        comments, [_rec_payload(10), _rec_payload(20), _rec_payload(10)]
+    )
+    assert _check_result("1B", duplicate_extra) == "Teilweise korrekt"
+
+    # Unknown comment ID
+    unknown = _make_1b_result(comments, [_rec_payload(10), _rec_payload(999)])
+    assert _check_result("1B", unknown) == "Teilweise korrekt"
+
+    # Missing or invalid source objects
+    for bad_source in (None, "raw-string", {"body": "no-id"}, {"id": True, "body": "bool-id"}):
+        invalid_src = _make_1b_result(
+            comments, [_rec_payload(10), _rec_payload(20, source_override=bad_source)]
+        )
+        assert _check_result("1B", invalid_src) == "Teilweise korrekt"

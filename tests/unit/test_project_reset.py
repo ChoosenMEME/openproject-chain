@@ -115,9 +115,7 @@ async def test_project_reset_request_execute_reject_and_stale_2c_checkpoint(
 
     # 2. Instructor executes reset -> resets ONLY project 42 with stage_1 and broadcasts SSE
     async with bus.subscribe() as queue:
-        exec_resp = srv_tc.post(
-            f"/api/v1/instructor/reset-requests/{req1_data['id']}/execute"
-        )
+        exec_resp = srv_tc.post(f"/api/v1/instructor/reset-requests/{req1_data['id']}/execute")
         assert exec_resp.status_code == 200
         assert exec_resp.json()["status"] == "completed"
         ev1 = await queue.get()
@@ -135,9 +133,7 @@ async def test_project_reset_request_execute_reject_and_stale_2c_checkpoint(
         json={"reason": "Nur zum Test"},
         headers=grace_auth,
     ).json()
-    rej_resp = srv_tc.post(
-        f"/api/v1/instructor/reset-requests/{grace_req['id']}/reject"
-    )
+    rej_resp = srv_tc.post(f"/api/v1/instructor/reset-requests/{grace_req['id']}/reject")
     assert rej_resp.status_code == 200
     assert rej_resp.json()["status"] == "rejected"
     assert prov.seed_calls == [(42, "stage_1")]  # untouched
@@ -205,12 +201,7 @@ async def test_project_reset_request_execute_reject_and_stale_2c_checkpoint(
         ),
         encoding="utf-8",
     )
-    assert (
-        srv_tc.post(
-            f"/api/v1/instructor/reset-requests/{tim_req.id}/execute"
-        ).status_code
-        == 200
-    )
+    assert srv_tc.post(f"/api/v1/instructor/reset-requests/{tim_req.id}/execute").status_code == 200
 
     # Visiting /tasks/2c or posting /tasks/2c/decision blocks stale checkpoint
     task_2c = client_tc.get("/tasks/2c")

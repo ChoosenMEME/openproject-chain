@@ -124,29 +124,52 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
             {},
         )
         comments = context.get("comments", []) if isinstance(context, dict) else []
+        if not isinstance(comments, list):
+            return "Teilweise korrekt"
         outputs = [
-            event.get("data", {})
-            for event in events
-            if event.get("kind") == "structured_result"
+            event.get("data", {}) for event in events if event.get("kind") == "structured_result"
         ]
         if not comments:
-            return "Leerzustand: keine Kommentare"
-        if (
+            return "Leerzustand: keine Kommentare" if not outputs else "Teilweise korrekt"
+        expected_ids: list[int] = []
+        for comment in comments:
+            if not isinstance(comment, dict):
+                return "Teilweise korrekt"
+            comment_id = comment.get("id")
+            if not isinstance(comment_id, int) or isinstance(comment_id, bool):
+                return "Teilweise korrekt"
+            expected_ids.append(comment_id)
+        expected_id_set = set(expected_ids)
+        if len(expected_id_set) != len(expected_ids):
+            return "Teilweise korrekt"
+        if not (
             isinstance(t1b, dict)
             and bool(t1b.get("fields_valid"))
             and bool(t1b.get("used_chat_prompt_template"))
-            and len(outputs) >= len(comments)
-            and all(
-                item.get("source") is not None
-                and isinstance(item.get("result"), dict)
-                and isinstance(item["result"].get("recommendation"), str)
-                and item["result"].get("priority") in {"hoch", "mittel", "niedrig"}
-                and isinstance(item["result"].get("needs_scope_change"), bool)
-                for item in outputs
-            )
         ):
-            return "Erfolgreich abgeschlossen"
-        return "Teilweise korrekt"
+            return "Teilweise korrekt"
+        seen_ids: list[int] = []
+        for item in outputs:
+            if not isinstance(item, dict):
+                return "Teilweise korrekt"
+            source = item.get("source")
+            if not isinstance(source, dict):
+                return "Teilweise korrekt"
+            source_id = source.get("id")
+            if not isinstance(source_id, int) or isinstance(source_id, bool):
+                return "Teilweise korrekt"
+            res = item.get("result")
+            if not (
+                isinstance(res, dict)
+                and isinstance(res.get("recommendation"), str)
+                and res.get("priority") in {"hoch", "mittel", "niedrig"}
+                and isinstance(res.get("needs_scope_change"), bool)
+            ):
+                return "Teilweise korrekt"
+            seen_ids.append(source_id)
+        if len(seen_ids) != len(set(seen_ids)) or set(seen_ids) != expected_id_set:
+            return "Teilweise korrekt"
+        return "Erfolgreich abgeschlossen"
     if task_id == "2A":
         t2a: Any = next(
             (event.get("data") for event in events if event.get("kind") == "task2a_check"),
@@ -373,7 +396,7 @@ def register_task_routes(
                 thread_id=thread_id,
             )
         except RuntimeError as exc:
-            return await page(request, task_id, str(exc))
+            return await page(request, task_id, str(exc), status_code=status.HTTP_409_CONFLICT)
         check = _check_result(task_id, result)
         if task_id == "2C":
             checkpoint = next(

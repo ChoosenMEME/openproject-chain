@@ -28,7 +28,7 @@
   <pre class="task-code" aria-label="Schreibgeschützter Python-Code"><code id="task-code">{{ code }}</code></pre>
   <div class="ds-row">
     <form method="post" action="/tasks/{{ task_id.lower() }}/run" id="task-run-form">
-      <button type="submit" class="ds-btn ds-btn-primary">{{ icon('play') }} Ausführen</button>
+      <button type="submit" class="ds-btn ds-btn-primary">{{ icon('play') }} <span data-run-label>Ausführen</span></button>
     </form>
     <button type="button" class="ds-btn" id="task-stop">Stoppen</button>
     <form method="post" action="/tasks/{{ task_id.lower() }}/reset" onsubmit="return confirm('Eigene Änderungen an {{ relative_path }} wirklich verwerfen?')">
@@ -66,7 +66,7 @@
 </aside>
 </div>
 
-{% if error %}<div class="opc-banner danger" role="alert">{{ error }}</div>{% endif %}
+<div id="task-error" class="opc-banner danger" role="alert"{% if not error %} hidden{% endif %}>{{ error or '' }}</div>
 {% if task_id == '2C' and pending %}
 <section class="ds-card ds-stack">
   <h2>Plan zur Freigabe</h2>
@@ -153,8 +153,19 @@
   const task = {{ task_id.lower() | tojson }};
   const code = document.getElementById('task-code');
   const runForm = document.getElementById('task-run-form');
+  const errorBanner = document.getElementById('task-error');
   let currentHash = {{ code_hash | tojson }};
   let running = false;
+  function showError(message) {
+    if (!errorBanner) return;
+    errorBanner.textContent = message;
+    errorBanner.hidden = false;
+  }
+  function clearError() {
+    if (!errorBanner) return;
+    errorBanner.textContent = '';
+    errorBanner.hidden = true;
+  }
   function renderCode(source) {
     code.replaceChildren();
     source.split('\n').forEach((line, index) => {
@@ -181,14 +192,43 @@
   async function run() {
     if (running) return;
     running = true;
+    clearError();
     const runButton = runForm.querySelector('button');
-    runButton.disabled = true;
-    runButton.textContent = 'Ausführung läuft …';
-    try { await fetch(runForm.action, {method: 'POST'}); window.location.assign('/tasks/' + task); }
-    finally { running = false; runButton.disabled = false; runButton.textContent = 'Ausführen'; }
+    const runLabel = runButton ? runButton.querySelector('[data-run-label]') : null;
+    if (runButton) runButton.disabled = true;
+    if (runLabel) runLabel.textContent = 'Ausführung läuft …';
+    try {
+      const response = await fetch(runForm.action, {method: 'POST'});
+      const contentType = response.headers.get('content-type') || '';
+      const bodyText = await response.text();
+      let serverError = '';
+      if (contentType.includes('text/html')) {
+        const doc = new DOMParser().parseFromString(bodyText, 'text/html');
+        const banner = doc.getElementById('task-error') || doc.querySelector('.opc-banner.danger[role="alert"]');
+        if (banner && !banner.hasAttribute('hidden')) {
+          serverError = (banner.textContent || '').trim();
+        }
+      }
+      if (!response.ok || serverError) {
+        const fallback = bodyText && !contentType.includes('text/html')
+          ? bodyText.trim()
+          : 'Aufgabe konnte nicht gestartet werden (HTTP ' + response.status + ').';
+        showError(serverError || fallback);
+        return;
+      }
+      window.location.assign(response.url || ('/tasks/' + task));
+    } catch (_err) {
+      showError('Netzwerkfehler beim Starten der Aufgabe. Bitte Verbindung zum lokalen Client prüfen.');
+    } finally {
+      running = false;
+      if (runButton) runButton.disabled = false;
+      if (runLabel) runLabel.textContent = 'Ausführen';
+    }
   }
   runForm.addEventListener('submit', event => { event.preventDefault(); run(); });
-  document.getElementById('task-stop').addEventListener('click', () => fetch('/tasks/' + task + '/stop', {method: 'POST'}));
+  document.getElementById('task-stop').addEventListener('click', () => {
+    fetch('/tasks/' + task + '/stop', {method: 'POST'}).catch(() => {});
+  });
   const stream = new EventSource('/tasks/' + task + '/code/stream');
   stream.addEventListener('code', event => {
     const update = JSON.parse(event.data);

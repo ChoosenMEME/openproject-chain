@@ -426,3 +426,75 @@ def test_api_key_priority_session_over_env_fallback(
     key_sess, src_sess = resolve_effective_api_key(with_session_key, cfg)
     assert key_sess == "ui-session-key"
     assert src_sess == "session"
+
+
+def test_task_start_error_handling_and_button_state_recovery(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    server_settings = ServerSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        instructor_password_hash=hash_password("pw", iterations=1_000),
+        session_secret_key="sec",
+        data_dir=tmp_path,
+    )
+    server_db = ServerDatabase(server_settings.server_db_path)
+    server_app = create_server_app(
+        server_settings,
+        database=server_db,
+        provisioner=_FakeProvisioner(),
+    )
+    cfg = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        workshop_server_url="http://workshop.test",
+        data_dir=tmp_path / "client_data",
+        workspace_dir=tmp_path / "workspace",
+    )
+    client_app = create_client_app(
+        cfg,
+        server_client=WorkshopServerClient(
+            "http://workshop.test",
+            transport=httpx.ASGITransport(app=server_app),
+        ),
+        access_checker=_ok_checker,
+    )
+    tc = TestClient(client_app)
+    assert tc.post("/login", data={"display_name": "Ada"}).status_code == 200
+    participant = server_db.get_participant_by_display_name("Ada")
+    assert participant is not None
+    server_db.update_participant(participant.id, project_id=42)
+    server_db.set_task_unlocked("1B", True)
+
+    # Task page includes design-system #task-error banner, run label, stop button, and JS checks
+    task_page = tc.get("/tasks/1b")
+    assert task_page.status_code == 200
+    assert 'id="task-error" class="opc-banner danger" role="alert" hidden' in task_page.text
+    assert "data-run-label" in task_page.text
+    assert 'id="task-stop"' in task_page.text
+    assert "response.ok" in task_page.text
+    assert "DOMParser" in task_page.text
+    assert "Netzwerkfehler beim Starten der Aufgabe" in task_page.text
+
+    # 1. Missing API key returns 400 with visible #task-error banner
+    no_key = tc.post("/tasks/1b/run")
+    assert no_key.status_code == 400
+    assert 'id="task-error" class="opc-banner danger" role="alert">' in no_key.text
+    assert "Kein persönlicher OpenProject-API-Key hinterlegt." in no_key.text
+
+    # 2. Concurrent execution returns 409 with visible #task-error banner
+    assert tc.post("/settings/api-key", data={"openproject_api_key": "ada-key"}).status_code == 200
+
+    async def _already_running(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("Diese Aufgabe wird bereits ausgeführt.")
+
+    monkeypatch.setattr(client_app.state.task_executor, "run", _already_running)
+    conflict = tc.post("/tasks/1b/run")
+    assert conflict.status_code == 409
+    assert 'id="task-error" class="opc-banner danger" role="alert">' in conflict.text
+    assert "Diese Aufgabe wird bereits ausgeführt." in conflict.text
+
+    # 3. Locked task returns 403 plain-text error
+    server_db.set_task_unlocked("1B", False)
+    locked = tc.post("/tasks/1b/run")
+    assert locked.status_code == 403
+    assert "Aufgabe gesperrt" in locked.text

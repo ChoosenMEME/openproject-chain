@@ -16,9 +16,7 @@ def _check_task1a(result: dict[str, Any]) -> dict[str, bool]:
 
     days_tool = result.get("days_until")
     is_tool = isinstance(days_tool, BaseTool)
-    has_desc = bool(
-        isinstance(days_tool, BaseTool) and (days_tool.description or "").strip()
-    )
+    has_desc = bool(isinstance(days_tool, BaseTool) and (days_tool.description or "").strip())
     agent = result.get("agent")
     used_create_agent = (
         result.get("create_agent") is create_agent
@@ -65,9 +63,8 @@ def _check_task2a(result: dict[str, Any]) -> tuple[dict[str, bool], list[dict[st
     if isinstance(plan_state, type):
         hints = get_type_hints(plan_state, include_extras=True)
         history_hint = hints.get("history")
-        has_add_reducer = (
-            get_origin(history_hint) is Annotated
-            and operator.add in getattr(history_hint, "__metadata__", ())
+        has_add_reducer = get_origin(history_hint) is Annotated and operator.add in getattr(
+            history_hint, "__metadata__", ()
         )
 
     app = result.get("app")
