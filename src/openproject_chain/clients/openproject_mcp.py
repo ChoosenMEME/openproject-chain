@@ -90,7 +90,7 @@ def _extract_tool_payload(call_result: Any) -> Any:
     if isinstance(call_result, (dict, list, str, int, float, bool)) or call_result is None:
         return call_result
 
-    if bool(getattr(call_result, "isError", False)):
+    if getattr(call_result, "is_error", False) or getattr(call_result, "isError", False):
         content = getattr(call_result, "content", [])
         error_texts = [
             str(getattr(item, "text", item))
@@ -100,7 +100,10 @@ def _extract_tool_payload(call_result: Any) -> Any:
         detail = " ".join(error_texts) or "MCP tool returned an error."
         raise RuntimeError(detail)
 
-    structured = getattr(call_result, "structuredContent", None)
+    structured = getattr(call_result, "structured_content", None)
+
+    if structured is None:
+        structured = getattr(call_result, "structuredContent", None)
     if structured is not None:
         return structured
 
@@ -269,7 +272,9 @@ class OpenProjectMCPClient:
                         {
                             "name": str(getattr(tool, "name", "")),
                             "description": str(getattr(tool, "description", "") or ""),
-                            "inputSchema": getattr(tool, "inputSchema", None) or {"type": "object"},
+                            "inputSchema": getattr(tool, "input_schema", None)
+                            or getattr(tool, "inputSchema", None)
+                            or {"type": "object"},
                         }
                     )
             self._cached_tool_names = {str(t["name"]) for t in tools if t.get("name")}
@@ -318,24 +323,26 @@ class OpenProjectMCPClient:
         project_id: int | str,
         *,
         expanded: bool = True,
-        page_size: int = 100,
-        filters: list[dict[str, Any]] | None = None,
     ) -> list[dict[str, Any]]:
-        """Fetch all work packages in a project with full offset pagination."""
+        """Fetch all work packages in a project using OpenProject MCP page pagination."""
+        self._enforce_project_scope(project_id)
         collected: list[dict[str, Any]] = []
-        offset = 1
+        page = 1
         while True:
             args: dict[str, Any] = {
                 "project_id": project_id,
-                "expanded": expanded,
-                "page_size": page_size,
-                "offset": offset,
+                "level_of_detail": "full" if expanded else "reduced",
+                "page": page,
             }
-            if filters is not None:
-                args["filters"] = filters
-            payload = await self.call_tool("search_work_packages", args, is_write=False)
+            payload = await self.call_tool(
+                "search_work_packages",
+                args,
+                is_write=False,
+            )
             batch, total = _extract_elements(payload)
             if not batch:
+                if total is not None and len(collected) < total:
+                    raise RuntimeError("MCP-Suche lieferte nicht alle Arbeitspakete des Projekts.")
                 break
             for item in batch:
                 wp_id = item.get("id")
@@ -344,9 +351,9 @@ class OpenProjectMCPClient:
             collected.extend(batch)
             if total is not None and len(collected) >= total:
                 break
-            if len(batch) < page_size and total is None:
+            if total is None and len(batch) < 40:
                 break
-            offset += 1
+            page += 1
         return collected
 
     async def list_work_package_comments(self, work_package_id: int) -> list[dict[str, Any]]:

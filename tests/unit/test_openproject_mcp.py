@@ -122,43 +122,39 @@ async def test_mcp_pagination_and_load_project_context() -> None:
                 }
             }
         if name == "search_work_packages":
-            offset = args["offset"]
-            if offset == 1:
+            assert args == {"project_id": 42, "page": args["page"], "level_of_detail": "full"}
+            if args["page"] == 1:
                 return {
                     "total": 2,
-                    "_embedded": {
-                        "elements": [
-                            {
-                                "id": 103,
-                                "subject": "[WP-03] Exposé erstellen",
-                                "estimatedTime": "PT40H",
-                                "startDate": "2026-10-26",
-                                "dueDate": "2026-10-30",
-                                "_embedded": {
-                                    "status": {"name": "Closed", "isClosed": True},
-                                    "type": {"name": "Task"},
-                                },
-                            }
-                        ]
-                    },
+                    "items": [
+                        {
+                            "id": 103,
+                            "subject": "[WP-03] Exposé erstellen",
+                            "estimatedTime": "PT40H",
+                            "startDate": "2026-10-26",
+                            "dueDate": "2026-10-30",
+                            "_embedded": {
+                                "status": {"name": "Closed", "isClosed": True},
+                                "type": {"name": "Task"},
+                            },
+                        }
+                    ],
                 }
             return {
                 "total": 2,
-                "_embedded": {
-                    "elements": [
-                        {
-                            "id": 104,
-                            "subject": "[WP-04] Literaturanalyse",
-                            "estimatedTime": "PT40H",
-                            "startDate": "2026-11-02",
-                            "dueDate": "2026-11-06",
-                            "_links": {
-                                "status": {"title": "In progress"},
-                                "type": {"title": "Task"},
-                            },
-                        }
-                    ]
-                },
+                "items": [
+                    {
+                        "id": 104,
+                        "subject": "[WP-04] Literaturanalyse",
+                        "estimatedTime": "PT40H",
+                        "startDate": "2026-11-02",
+                        "dueDate": "2026-11-06",
+                        "_links": {
+                            "status": {"title": "In progress"},
+                            "type": {"title": "Task"},
+                        },
+                    }
+                ],
             }
         if name == "list_work_package_relations":
             if args["work_package_id"] == 104:
@@ -203,8 +199,11 @@ async def test_mcp_pagination_and_load_project_context() -> None:
         assigned_project_id=42,
         session_factory=_factory,
     ) as client:
-        raw_wps = await client.search_work_packages(42, page_size=1)
+        raw_wps = await client.search_work_packages(42)
         assert len(raw_wps) == 2
+        assert [
+            args["page"] for name, args in fake_session.calls if name == "search_work_packages"
+        ] == [1, 2]
 
         ctx = await client.load_project_context(42, project_name="Thesis")
         assert ctx.project_id == 42

@@ -1533,7 +1533,7 @@ requires-dist = [
     { name = "langchain-openai", specifier = ">=0.2.9" },
     { name = "langgraph", specifier = ">=0.2.53" },
     { name = "langgraph-checkpoint-sqlite", specifier = ">=2.0.1" },
-    { name = "mcp", specifier = ">=1.2.0" },
+    { name = "mcp", specifier = "==2.3.0" },
     { name = "networkx", specifier = ">=3.4.2" },
     { name = "openai", specifier = ">=1.55.0" },
     { name = "pydantic", specifier = ">=2.10.0" },

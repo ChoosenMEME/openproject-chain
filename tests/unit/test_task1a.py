@@ -245,9 +245,8 @@ async def test_run_task1a_tool_loop_blocks_rogue_write_and_saves_artifact(
     assert fake_session.called_tools == ["search_work_packages"]
     assert fake_session.called_arguments[0] == {
         "project_id": 42,
-        "expanded": True,
-        "page_size": 100,
-        "offset": 1,
+        "page": 1,
+        "level_of_detail": "full",
     }
     assert result.tool_calls_log[0].arguments == {"project_id": 42}
     assert len(result.tool_calls_log) == 2
