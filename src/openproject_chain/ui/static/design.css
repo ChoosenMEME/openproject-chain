@@ -102,3 +102,11 @@ button,input,select,textarea {font:inherit;} button {cursor:pointer;} :focus-vis
 .ds-present .ds-poll-row {font-size:clamp(20px,2.4vw,36px);} .ds-present .ds-poll-track {height:clamp(28px,3.4vw,48px);} .ds-present .ds-poll-average {font-size:clamp(20px,2.4vw,36px);} .ds-present .ds-card {font-size:clamp(18px,2vw,28px);} .ds-present .ds-btn {min-height:44px;}
 .ds-present-controls {display:flex;gap:var(--s3);flex-wrap:wrap;align-items:center;}
 @media(max-width:639px) {.ds-poll-row {grid-template-columns:1fr auto;} .ds-poll-track {grid-column:1 / -1;grid-row:2;} .ds-present {padding:var(--s4);}}
+/* Read-only participant code and output use the existing surface colors. */
+.task-code, .task-output { overflow: auto; padding: var(--s4); border-radius: var(--radius); background: var(--surface-alt); color: var(--text); white-space: pre; }
+.task-code { counter-reset: line; }
+.task-stale { opacity: .7; }
+.task-code-line { display: grid; grid-template-columns: 3rem 1fr; min-height: 1.4em; }
+.task-code-number { color: var(--muted-text); user-select: none; text-align: right; padding-right: var(--s4); }
+.task-token-comment { color: var(--muted-text); }
+.task-token-keyword { color: var(--accent); font-weight: 600; }

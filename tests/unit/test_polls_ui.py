@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from openproject_chain.client_web.app import create_client_app
 from openproject_chain.client_web.session_store import WorkshopServerClient
 from openproject_chain.config import ClientSettings
-from tests.unit.test_client_web import _FakeWorkflowRunner, _ok_checker
+from tests.unit.test_client_web import _ok_checker
 from tests.unit.test_polls import MULTI, SCALE, SINGLE, TEXT, Env
 
 _HEX = re.compile(r"#[0-9a-fA-F]{3,8}\b")
@@ -251,7 +251,6 @@ def _client_env(tmp_path: Path) -> tuple[Env, TestClient]:
     app = create_client_app(
         settings,
         server_client=srv,
-        workflow_runner=_FakeWorkflowRunner(),
         access_checker=_ok_checker,
     )
     tc = TestClient(app)

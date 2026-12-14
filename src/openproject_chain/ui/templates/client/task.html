@@ -1,0 +1,214 @@
+{% extends "client/layout.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block title %}Aufgabe {{ task_id }} · OpenProject-Chain{% endblock %}
+
+{% block content %}
+<div class="ds-page-head">
+  <div>
+    <h1>Aufgabe {{ task_id }} – {{ title }}</h1>
+    <p>{{ goal }}</p>
+    <span class="ds-status {{ 'success' if check_status == 'Erfolgreich abgeschlossen' else 'progress' }}">{{ check_status }}</span>
+  </div>
+</div>
+
+{% if not is_unlocked %}
+<div class="opc-banner warning" role="status">Wartet auf Freischaltung durch Dozenten.</div>
+{% else %}
+<section class="ds-card ds-stack">
+  <h2>{{ 'Vorbereiteter Code' if task_id == '1A' else 'Deine Python-Datei' }}</h2>
+  <p>{{ 'Die Datei ist vollständig vorbereitet.' if task_id == '1A' else 'Öffne diese Datei in deinem lokalen Projektordner, ergänze die TODOs und speichere deine Änderungen. Die Codeansicht aktualisiert sich automatisch.' }}</p>
+  <div class="ds-row">
+    <strong>Zu bearbeitende Datei:</strong>
+    <code class="opc-code" id="task-path">{{ relative_path }}</code>
+    <button type="button" class="ds-btn" onclick="navigator.clipboard.writeText(document.getElementById('task-path').textContent)">Pfad kopieren</button>
+  </div>
+  <small>Zuletzt gespeichert: <span id="code-modified">{{ modified }}</span></small>
+  <pre class="task-code" aria-label="Schreibgeschützter Python-Code"><code id="task-code">{{ code }}</code></pre>
+  <div class="ds-row">
+    <form method="post" action="/tasks/{{ task_id.lower() }}/run" id="task-run-form">
+      <button type="submit" class="ds-btn ds-btn-primary">{{ icon('play') }} Ausführen</button>
+    </form>
+    <button type="button" class="ds-btn" id="task-stop">Stoppen</button>
+    {% if task_id in ('1B', '2A', '2B') %}
+    <label><input type="checkbox" id="task-auto-run" checked> Nach dem ersten Start bei Änderungen erneut ausführen</label>
+    {% endif %}
+    {% if task_id != '1A' %}
+    <form method="post" action="/tasks/{{ task_id.lower() }}/reset" onsubmit="return confirm('Eigene Änderungen an {{ relative_path }} wirklich verwerfen?')">
+      <input type="hidden" name="confirm" value="reset">
+      <button type="submit" class="ds-btn ds-btn-danger">Auf Starter zurücksetzen</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+{% if error %}<div class="opc-banner danger" role="alert">{{ error }}</div>{% endif %}
+{% if task_id == '2C' and pending %}
+<section class="ds-card ds-stack">
+  <h2>Plan zur Freigabe</h2>
+  <p>Der Workflow ist am Checkpoint {{ pending.checkpoint_id }} pausiert. Prüfe jede Änderung vor der Entscheidung.</p>
+  <p>Validierung: {{ 'gültig' if pending.values.valid else 'ungültig' }}</p>
+  {% if pending.values.plan %}
+  <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand</th><th>Beschreibung</th><th>Abhängigkeiten</th><th>Zeitraum</th></tr></thead><tbody>
+  {% for item in pending.values.plan.work_packages if item.action != 'keep' %}
+  {% set schedule = pending.values.report.calculated_schedule.get(item.ref_id, {}) %}
+  <tr><td>{{ item.title }} ({{ item.ref_id }}{% if item.openproject_id %}, #{{ item.openproject_id }}{% endif %})</td><td>{{ item.action }}</td><td>{{ item.effort_days }} AT</td><td>{{ item.description }}</td><td>{{ item.depends_on|join(', ') or '–' }}</td><td>{{ schedule.get('start_date', '–') }} bis {{ schedule.get('due_date', '–') }}</td></tr>
+  {% endfor %}
+  </tbody></table></div>
+  {% endif %}
+  <div class="ds-row">
+    <form method="post" action="/tasks/2c/decision" onsubmit="return confirm('Die angezeigten Änderungen jetzt in OpenProject übernehmen?')">
+      <input type="hidden" name="decision" value="approve">
+      <button type="submit" class="ds-btn ds-btn-primary">Freigeben und übernehmen</button>
+    </form>
+    <form method="post" action="/tasks/2c/decision">
+      <input type="hidden" name="decision" value="reject">
+      <button type="submit" class="ds-btn">Ablehnen</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+{% if result %}
+<section class="ds-card ds-stack {{ 'task-stale' if result.stale else '' }}" id="task-result">
+  <h2>Ergebnis</h2>
+  <p class="ds-status">{{ check_status }} · {{ 'Veraltet: Code wurde seit der Ausführung geändert' if result.stale else 'Aktuelle Codeversion' }} · {{ result.duration_sec }} s</p>
+  {% if task_id == '1A' %}
+    {% set agents = result.events|selectattr('kind', 'equalto', 'agent_result')|list %}
+    {% if agents %}
+    {% set agent = agents[0].data %}
+    <h3>Antwort des MCP-Agenten</h3><p>{{ agent.raw_text }}</p>
+    <p>Verfügbare Tools: {{ agent.available_tools|join(', ') }} · Aufrufe: {{ agent.tool_calls_log|length }} · Tokens: {{ agent.token_usage.total_tokens }}</p>
+    <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Reihenfolge</th><th>MCP-Tool</th><th>Projektdaten</th></tr></thead><tbody>
+    {% for call in agent.tool_calls_log %}<tr><td>{{ loop.index }}</td><td>{{ call.tool_name }}</td><td><details><summary>Daten anzeigen</summary><pre class="task-output">{{ call.result_data|tojson(indent=2) }}</pre></details></td></tr>{% endfor %}
+    </tbody></table></div>
+    {% endif %}
+  {% elif task_id == '1B' %}
+    {% set recommendations = result.events|selectattr('kind', 'equalto', 'structured_result')|list %}
+    {% if recommendations %}
+    <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Betreuerkommentar</th><th>Empfehlung</th><th>Priorität</th></tr></thead><tbody>
+    {% for item in recommendations %}<tr><td>#{{ item.data.source.work_package_id or '–' }}</td><td>{{ item.data.source.body or item.data.source }}</td><td>{{ item.data.result.recommendation or '–' }}</td><td>{{ item.data.result.priority or 'Unbekannt' }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% endif %}
+  {% elif task_id == '2A' %}
+    {% set stages = ['project_context', 'method', 'question', 'plan', 'validation'] %}
+    <div class="ds-grid">
+      {% for stage in stages %}
+      {% set matches = result.events|selectattr('kind', 'equalto', stage)|list %}
+      {% if matches %}<article class="ds-card"><h3>{{ {'project_context': 'OpenProject-Kontext', 'method': 'Forschungsmethode', 'question': 'Forschungsfrage', 'plan': 'Projektplan', 'validation': 'Validierung'}[stage] }}</h3>
+      {% if stage == 'validation' %}<p>Gesamtaufwand: {{ matches[-1].data.total_effort_days }} AT · Kritischer Pfad: {{ matches[-1].data.critical_path_days }} AT · Puffer: {{ matches[-1].data.buffer_days }} AT</p>{% endif %}
+      <pre class="task-output">{{ matches[-1].data|tojson(indent=2) }}</pre></article>{% endif %}
+      {% endfor %}
+    </div>
+  {% elif task_id == '2B' %}
+    {% set edges = result.events|selectattr('kind', 'equalto', 'graph_edges')|list %}
+    {% set nodes = result.events|selectattr('kind', 'equalto', 'node')|list %}
+    {% set final = result.events|selectattr('kind', 'equalto', 'final_state')|list %}
+    {% if edges %}<h3>Tatsächlicher Graph</h3><div class="ds-row">{% for edge in edges[0].data %}<span class="ds-status">{{ edge['from'] }} → {{ edge.to }}</span>{% endfor %}</div>{% endif %}
+    {% if nodes %}<p>Ausgeführte Nodes: {% for node in nodes %}{{ node.data }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
+    {% if final %}<p>Revisionen: {{ final[-1].data.revisions or 0 }} · Plan gültig: {{ 'Ja' if final[-1].data.valid else 'Nein' }}</p><pre class="task-output">{{ final[-1].data|tojson(indent=2) }}</pre>{% endif %}
+  {% elif task_id == '2C' %}
+    {% set checkpoints = result.events|selectattr('kind', 'equalto', 'checkpoint')|list %}
+    {% if checkpoints %}<p>Gespeicherter Checkpoint: {{ checkpoints[-1].data.checkpoint_id }}</p>{% endif %}
+    {% set applied = result.events|selectattr('kind', 'equalto', 'applied_changes')|list %}
+    {% if applied %}<p>In OpenProject übernommen: {{ applied[-1].data.created }} erstellt, {{ applied[-1].data.updated }} geändert, {{ applied[-1].data.canceled }} abgebrochen, {{ applied[-1].data.skipped }} bereits angewendet.</p>{% endif %}
+  {% endif %}
+  <details><summary>Technisches Ausführungsprotokoll</summary>
+    {% for event in result.events %}<pre class="task-output">{{ event.kind }}: {{ event.data|tojson(indent=2) }}</pre>{% endfor %}
+    {% if result.stdout %}<h3>Standardausgabe</h3><pre class="task-output">{{ result.stdout }}</pre>{% endif %}
+  </details>
+  {% if result.stderr %}<h3>Fehler</h3><pre class="task-output">{{ result.stderr }}</pre>{% endif %}
+</section>
+{% endif %}
+{% if task_id != '1A' %}
+<section class="ds-card ds-stack">
+  <h2>Hilfen</h2>
+  <p>{{ help_data.hints|length }} von 3 Tipps verwendet</p>
+  {% for hint in help_data.hints %}
+  <div class="ds-card"><strong>Tipp {{ hint.number }}</strong><pre class="task-output">{{ hint.text }}</pre></div>
+  {% endfor %}
+  {% if help_data.hints|length < 3 %}
+  <form method="post" action="/tasks/{{ task_id.lower() }}/hint/{{ help_data.hints|length + 1 }}">
+    <button type="submit" class="ds-btn">Tipp {{ help_data.hints|length + 1 }} freischalten</button>
+  </form>
+  {% endif %}
+  {% if help_data.solution %}
+  <h3>Musterlösung</h3><pre class="task-code"><code>{{ help_data.solution }}</code></pre>
+  {% else %}
+  <form method="post" action="/tasks/{{ task_id.lower() }}/solution" onsubmit="return confirm('Möchtest du die Musterlösung anzeigen? Die Freischaltung wird für den Instructor dokumentiert. Dein eigener Code bleibt unverändert.')">
+    <input type="hidden" name="confirm" value="show">
+    <button type="submit" class="ds-btn">Musterlösung anzeigen</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+<script>
+(() => {
+  const task = {{ task_id.lower() | tojson }};
+  const code = document.getElementById('task-code');
+  const runForm = document.getElementById('task-run-form');
+  const auto = document.getElementById('task-auto-run');
+  if (auto) {
+    auto.checked = localStorage.getItem('auto-run-' + task) !== 'false';
+    auto.addEventListener('change', () => localStorage.setItem('auto-run-' + task, String(auto.checked)));
+  }
+  let currentHash = {{ code_hash | tojson }};
+  let started = sessionStorage.getItem('started-' + task) === '1';
+  let running = false;
+  let timer;
+  function renderCode(source) {
+    code.replaceChildren();
+    source.split('\n').forEach((line, index) => {
+      const row = document.createElement('span');
+      row.className = 'task-code-line';
+      const number = document.createElement('span');
+      number.className = 'task-code-number';
+      number.textContent = String(index + 1);
+      row.append(number);
+      const content = document.createElement('span');
+      const tokens = line.match(/#[^\n]*|\b(?:from|import|class|def|return|for|in|if|else|pass|True|False|None)\b|\b\d+\b|[^#\s]+|\s+/g) || [];
+      tokens.forEach(token => {
+        const part = document.createElement('span');
+        part.textContent = token;
+        if (token.startsWith('#')) part.className = 'task-token-comment';
+        else if (/^(from|import|class|def|return|for|in|if|else|pass|True|False|None)$/.test(token)) part.className = 'task-token-keyword';
+        content.append(part);
+      });
+      row.append(content);
+      code.append(row);
+    });
+  }
+  renderCode(code.textContent);
+  async function run() {
+    if (running) return;
+    running = true;
+    const runButton = runForm.querySelector('button');
+    runButton.disabled = true;
+    runButton.textContent = 'Ausführung läuft …';
+    started = true;
+    sessionStorage.setItem('started-' + task, '1');
+    try { await fetch(runForm.action, {method: 'POST'}); window.location.reload(); }
+    finally { running = false; runButton.disabled = false; runButton.textContent = 'Ausführen'; }
+  }
+  runForm.addEventListener('submit', event => { event.preventDefault(); run(); });
+  document.getElementById('task-stop').addEventListener('click', () => fetch('/tasks/' + task + '/stop', {method: 'POST'}));
+  const stream = new EventSource('/tasks/' + task + '/code/stream');
+  stream.addEventListener('code', event => {
+    const update = JSON.parse(event.data);
+    if (update.hash === currentHash) return;
+    currentHash = update.hash;
+    renderCode(update.code);
+    document.getElementById('code-modified').textContent = new Date(update.modified * 1000).toLocaleString('de-DE');
+    const result = document.getElementById('task-result');
+    if (result) result.classList.add('task-stale');
+    if (auto && auto.checked && started) {
+      clearTimeout(timer);
+      timer = setTimeout(run, 600);
+    }
+  });
+  if (auto && auto.checked && started && document.getElementById('task-result')?.classList.contains('task-stale')) {
+    setTimeout(run, 600);
+  }
+})();
+</script>
+{% endif %}
+{% endblock %}

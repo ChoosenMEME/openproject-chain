@@ -180,7 +180,11 @@ Beim Anlegen und Bearbeiten von Teilnehmern lädt die Oberfläche alle mit dem s
 - **Aufgaben-Freischaltung (`1A`–`2C`):** Jede Stufe einzeln freischalten oder sperren – alle verbundenen Clients erhalten die Änderung sofort per SSE.
 - **OpenProject-Szenario-Steuerung:** **Seed Stage 1**, **Seed Stage 2** (Eskalationskommentar auf `WP-06`) und **Reset** für alle Projekte oder einzelne Teilnehmer.
 - **Live-Fortschrittsmatrix:** Echtzeit-Übersicht aller Teilnehmer, deren Session-Status (`Aktiv` / `Offen`) und des Status jeder Aufgabenstufe (`Gesperrt`, `Bereit`, `Läuft`, `Validierungsfehler`, `Wartet auf HITL`, `Abgeschlossen`, `Abgebrochen`).
-- **Plenums-Vergleichsansicht:** Aggregiert gewählte Forschungsmethode, Gesamtaufwand (AT) und zeitlichen Puffer (AT) aus den Aufgaben `2B` / `2C` für die Diskussion im Plenum.
+- **Lernfortschritt und Hilfenutzung:** In der Teilnehmer-Matrix sind Tipp- und Lösungszähler sowie Details je Aufgabe sichtbar. Die Seite erhält Fortschrittsmeldungen über `/api/v1/instructor/events` und aktualisiert sich automatisch. Aufgabe 1A hat keine Tipps und keine Musterlösung.
+
+Die Programmieraufgaben werden ausschließlich im lokalen Teilnehmer-Client aus `workspace/` ausgeführt. Der Workshop-Server führt keinen Teilnehmercode aus. Er liefert die drei Tipps und die Musterlösung pro freigeschalteter Aufgabe erst nach authentifizierter Freischaltung aus `server_resources/help.py`. Diese Datei wird nur in das Server-Image kopiert. Die Freischaltung ist idempotent und bleibt nach Gerätewechsel erhalten.
+
+Beim Start ergänzt die Datenbankmigration `task_progress`, `counted_runs`, `task_hints` und `task_solutions`, ohne bestehende Teilnehmerdaten zu löschen. `counted_runs` verhindert doppelte Zählung derselben `run_id`; die Tabellen für Tipps und Lösungen besitzen eindeutige Schlüssel pro Teilnehmer und Aufgabe. Die vollständigen Ausführungsergebnisse und SQLite-Checkpoints bleiben lokal beim Teilnehmer. Bei Aufgabe 2C prüft der Client vor einer bestätigten Schreiboperation den Projektstand und die Arbeitspaketzugehörigkeit erneut und protokolliert angewendete Änderungen in `side_effects.sqlite`.
 
 ### Live-Umfragen (Mentimeter-ähnlich)
 
@@ -215,6 +219,10 @@ Unter **`/instructor/polls`** verwalten Sie Fragen mit Live-Auswertung. Daten li
 | `GET /api/v1/client/events` | Client Bearer | SSE-Stream für Live-Freischaltungen (`task_unlocked` / `task_locked`) |
 | `POST /api/v1/client/runs` | Client Bearer | Run-Status & Metriken für Matrix und Plenumsvergleich melden |
 | `GET /api/v1/instructor/dashboard` | Instructor-Cookie | Aggregierte Matrix & Plenumsdaten |
+| `GET /api/v1/instructor/events` | Instructor-Cookie | SSE für Lernfortschritt |
+| `GET /api/v1/client/tasks/{task_id}/help` | Teilnehmer-Token | Bereits freigeschaltete Hilfen |
+| `POST /api/v1/client/tasks/{task_id}/hints/{number}` | Teilnehmer-Token | Nächsten Tipp freischalten |
+| `POST /api/v1/client/tasks/{task_id}/solution` | Teilnehmer-Token | Musterlösung freischalten |
 | `POST /api/v1/instructor/participants` | Instructor-Cookie | Teilnehmer manuell anlegen |
 | `PATCH /api/v1/instructor/participants/{id}` | Instructor-Cookie | Teilnehmer / Projektzuweisung bearbeiten |
 | `POST /api/v1/instructor/participants/{id}/reset-session` | Instructor-Cookie | Alte Sitzung widerrufen und einmaligen Wiederherstellungscode ausgeben |

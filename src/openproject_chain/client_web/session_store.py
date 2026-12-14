@@ -534,6 +534,33 @@ class WorkshopServerClient:
             raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
         return dict(resp.json())
 
+    async def get_task_help(self, session_token: str, task_id: TaskId) -> dict[str, Any]:
+        async with self._client() as client:
+            resp = await client.get(
+                f"/api/v1/client/tasks/{task_id}/help",
+                headers={"Authorization": f"Bearer {session_token}"},
+            )
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
+        return dict(resp.json())
+
+    async def unlock_task_help(
+        self, session_token: str, task_id: TaskId, *, hint_number: int | None = None
+    ) -> dict[str, Any]:
+        path = (
+            f"/api/v1/client/tasks/{task_id}/hints/{hint_number}"
+            if hint_number is not None
+            else f"/api/v1/client/tasks/{task_id}/solution"
+        )
+        async with self._client() as client:
+            resp = await client.post(
+                path,
+                headers={"Authorization": f"Bearer {session_token}"},
+            )
+        if resp.status_code >= 400:
+            raise WorkshopServerError(resp.status_code, _extract_error_detail(resp))
+        return dict(resp.json())
+
     async def list_polls(self, session_token: str) -> list[ClientPollOut]:
         """Fetch visible polls (with own answers and released results)."""
         async with self._client() as client:

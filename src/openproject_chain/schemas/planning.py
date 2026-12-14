@@ -72,6 +72,10 @@ class AlternativeMethodChoice(BaseModel):
     risks: list[str] = Field(default_factory=list)
 
 
+class AdjustedResearchQuestion(BaseModel):
+    research_question: str = Field(min_length=1)
+
+
 class ProjectPlan(BaseModel):
     """Complete replanned thesis project plan produced in Task 2A/2B/2C."""
 

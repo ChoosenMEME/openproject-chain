@@ -6,10 +6,12 @@ services:
       - .env.client
     environment:
       - DATA_DIR=/app/data
+      - WORKSPACE_DIR=/app/workspace
     ports:
       - "${CLIENT_BIND_HOST:-127.0.0.1}:${CLIENT_UI_PORT:-8080}:8080"
     volumes:
       - client_data:/app/data
+      - ./workspace:/app/workspace
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
       interval: 15s

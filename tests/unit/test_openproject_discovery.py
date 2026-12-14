@@ -14,7 +14,6 @@ from openproject_chain.client_web.session_store import (
 )
 from openproject_chain.config import ClientSettings
 from openproject_chain.schemas.api import CourseProject
-from tests.unit.test_client_web import _FakeWorkflowRunner
 from tests.unit.test_server_api import _make_test_client
 
 
@@ -343,7 +342,7 @@ def test_admin_assignment_cannot_be_claimed_by_another_client(tmp_path: Any) -> 
     assert db.get_participant_by_id(assigned.json()["id"]).project_id == 101  # type: ignore[union-attr]
 
 
-def test_client_auto_assigns_one_project_and_rechecks_before_write(tmp_path: Any) -> None:
+def test_client_auto_assigns_one_project_and_refreshes_permissions(tmp_path: Any) -> None:
     server, db, _ = _make_test_client(tmp_path)
     db.create_participant(
         "Prepared", project_id=101, project_identifier="course-101", project_name="Course 101"
@@ -384,13 +383,13 @@ def test_client_auto_assigns_one_project_and_rechecks_before_write(tmp_path: Any
         _env_file=None,  # type: ignore[call-arg]
         workshop_server_url="http://server.test",
         data_dir=tmp_path / "client",
+        workspace_dir=tmp_path / "workspace",
     )
     app = create_client_app(
         cfg,
         server_client=WorkshopServerClient(
             "http://server.test", transport=httpx.ASGITransport(app=server.app)
         ),
-        workflow_runner=_FakeWorkflowRunner(),
         access_checker=checker,
     )
     client = TestClient(app)
@@ -406,10 +405,7 @@ def test_client_auto_assigns_one_project_and_rechecks_before_write(tmp_path: Any
 
     db.set_task_unlocked("2B", True)
     write_allowed = False
-    blocked = client.post(
-        "/tasks/2b/start",
-        data={"thread_id": "check-rights", "execution_mode": "live_write"},
-    )
+    blocked = client.post("/settings/check-connection")
     assert blocked.status_code == 400
     assert "Berechtigungen fehlen" in blocked.text
     latest = db.get_participant_by_display_name("Alice")
@@ -491,7 +487,6 @@ def test_client_limits_multiple_choice_to_course_projects(tmp_path: Any) -> None
         server_client=WorkshopServerClient(
             "http://server.test", transport=httpx.ASGITransport(app=server.app)
         ),
-        workflow_runner=_FakeWorkflowRunner(),
         access_checker=checker,
     )
     client = TestClient(app)

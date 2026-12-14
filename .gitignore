@@ -33,6 +33,7 @@ csv/
 
 # Local runtime data & SQLite databases
 data/
+workspace/
 *.sqlite
 *.sqlite3
 *.sqlite-wal

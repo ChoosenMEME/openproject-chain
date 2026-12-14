@@ -71,6 +71,30 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
     ) -> HTMLResponse:
         db: ServerDatabase = fastapi_app.state.database
         dashboard = db.build_dashboard_response()
+        learning_progress = db.list_learning_progress()
+        participant_total = len(dashboard.participants)
+        learning_stats = {}
+        for task_id in TASK_IDS:
+            entries = [progress.get(task_id, {}) for progress in learning_progress.values()]
+            learning_stats[task_id] = {
+                "started": sum(bool(entry.get("started_at")) for entry in entries),
+                "completed": sum(bool(entry.get("completed_at")) for entry in entries),
+                "average_hints": (
+                    round(
+                        sum(len(entry.get("hints", [])) for entry in entries) / participant_total, 1
+                    )
+                    if participant_total and task_id != "1A"
+                    else 0.0
+                ),
+                "hint_stages": [
+                    sum(
+                        any(hint["number"] == number for hint in entry.get("hints", []))
+                        for entry in entries
+                    )
+                    for number in (1, 2, 3)
+                ],
+                "solutions": sum(bool(entry.get("solution_unlocked_at")) for entry in entries),
+            }
         projects, project_error = _available_projects()
         assignments = {
             p.project_id: p.display_name for p in dashboard.participants if p.project_id > 0
@@ -82,6 +106,8 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             {
                 "instructor_username": instructor_username,
                 "dashboard": dashboard,
+                "learning_progress": learning_progress,
+                "learning_stats": learning_stats,
                 "projects": projects,
                 "project_error": project_error,
                 "assignments": assignments,

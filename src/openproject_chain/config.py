@@ -92,6 +92,7 @@ class ClientSettings(BaseSettings):
     log_level: str = DEFAULT_LOG_LEVEL
 
     data_dir: Path = Path("./data")
+    workspace_dir: Path = Path("./workspace")
 
     @property
     def session_file_path(self) -> Path:

@@ -9,9 +9,9 @@ ENV UV_COMPILE_BYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DATA_DIR=/app/data
 
-RUN groupadd --system appuser \
-    && useradd --system --gid appuser --create-home appuser \
-    && mkdir -p /app/data \
+RUN groupadd --gid 1000 appuser \
+    && useradd --uid 1000 --gid appuser --create-home appuser \
+    && mkdir -p /app/data /app/workspace \
     && chown -R appuser:appuser /app
 
 COPY pyproject.toml uv.lock ./
@@ -26,6 +26,7 @@ VOLUME ["/app/data"]
 USER appuser
 
 FROM base AS server
+COPY server_resources /app/server_resources
 EXPOSE 8000
 CMD ["uvicorn", "openproject_chain.server.app:app", "--host", "0.0.0.0", "--port", "8000"]
 

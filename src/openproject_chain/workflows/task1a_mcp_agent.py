@@ -48,6 +48,7 @@ class ToolCallLogEntry(BaseModel):
     tool_name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
     result_preview: str = ""
+    result_data: Any | None = None
     error: str | None = None
     duration_sec: float = 0.0
 
@@ -68,6 +69,7 @@ class Task1AResult(BaseModel):
     model: str
     raw_text: str
     tool_calls_log: list[ToolCallLogEntry] = Field(default_factory=list)
+    available_tools: list[str] = Field(default_factory=list)
     token_usage: TokenUsage = Field(default_factory=TokenUsage)
     iterations: int = 0
     duration_sec: float = 0.0
@@ -99,6 +101,8 @@ async def run_task1a(
     openai_client: Any | None = None,
     max_iterations: int = 10,
     save_artifact: bool = True,
+    prompt: str | None = None,
+    allowed_tool_names: set[str] | None = None,
 ) -> Task1AResult:
     """Run the autonomous OpenAI + MCP tool-calling loop without LangChain."""
     if max_iterations < 1:
@@ -109,15 +113,21 @@ async def run_task1a(
 
     all_tools = await mcp_client.tools_as_openai_functions()
     read_only_tools = filter_read_only_openai_tools(all_tools)
+    if allowed_tool_names is not None:
+        read_only_tools = [
+            tool for tool in read_only_tools if tool["function"]["name"] in allowed_tool_names
+        ]
 
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": TASK1A_SYSTEM_PROMPT},
         {
             "role": "user",
             "content": (
-                f"Analysiere das OpenProject-Projekt mit der ID {project_id!r}. "
-                "Lies alle Arbeitspakete sowie deren Kommentare und Relationen aus und "
-                "erstelle eine strukturierte Zusammenfassung der notwendigen Änderungen."
+                f"Analysiere ausschließlich das OpenProject-Projekt mit der ID {project_id!r}. "
+                + (
+                    prompt
+                    or "Lies alle Arbeitspakete und Kommentare und fasse den Projektstand zusammen."
+                )
             ),
         },
     ]
@@ -174,7 +184,9 @@ async def run_task1a(
                 parsed_args = {}
 
             tc_started = time.perf_counter()
-            if not is_read_only_mcp_tool(tool_name):
+            if not is_read_only_mcp_tool(tool_name) or (
+                allowed_tool_names is not None and tool_name not in allowed_tool_names
+            ):
                 error_msg = (
                     f"Blocked non-read-only tool {tool_name!r}: "
                     "only search_*, list_*, get_* allowed."
@@ -198,6 +210,15 @@ async def run_task1a(
                 continue
 
             try:
+                if allowed_tool_names is not None and tool_name == "search_work_packages":
+                    parsed_args["project_id"] = project_id
+                if allowed_tool_names is not None and tool_name == "list_work_package_comments":
+                    wp_id = parsed_args.get("work_package_id")
+                    if not isinstance(wp_id, int):
+                        raise ValueError("Eine gültige Arbeitspaket-ID ist erforderlich.")
+                    known = await mcp_client.search_work_packages(project_id)
+                    if wp_id not in {wp.get("id") for wp in known}:
+                        raise PermissionError("Arbeitspaket gehört nicht zum zugewiesenen Projekt.")
                 tool_output = await mcp_client.call_tool(tool_name, parsed_args, is_write=False)
                 serialized_output = json.dumps(tool_output, ensure_ascii=False, default=str)
                 tool_calls_log.append(
@@ -206,6 +227,7 @@ async def run_task1a(
                         tool_name=tool_name,
                         arguments=parsed_args,
                         result_preview=serialized_output[:400],
+                        result_data=tool_output,
                         duration_sec=round(time.perf_counter() - tc_started, 4),
                     )
                 )
@@ -258,6 +280,7 @@ async def run_task1a(
         project_id=project_id,
         model=client_settings.llm_model,
         raw_text=raw_text,
+        available_tools=[str(tool["function"]["name"]) for tool in read_only_tools],
         tool_calls_log=tool_calls_log,
         token_usage=usage_acc,
         iterations=iterations_used,

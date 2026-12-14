@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import runpy
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, cast
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
@@ -295,18 +297,96 @@ def create_server_app(
         return EventSourceResponse(_event_generator(), ping=15)
 
     @fastapi_app.post("/api/v1/client/runs")
-    def report_client_run(
+    async def report_client_run(
         body: ClientRunReportRequest,
         participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
     ) -> dict[str, Any]:
         """Record a client workflow run status for the instructor live matrix."""
         db.record_task_run(participant.id, body)
+        await sse_bus.broadcast(
+            SSEEventPayload(
+                event="progress_updated",
+                task_id=body.task_id,
+                unlocked_tasks=db.get_unlocked_tasks(),
+                timestamp=datetime.now(UTC),
+            )
+        )
         return {
             "status": "recorded",
             "participant_id": participant.id,
             "task_id": body.task_id,
             "run_status": body.status,
         }
+
+    def _help_content() -> tuple[dict[str, Any], dict[str, Any]]:
+        source = Path("server_resources/help.py")
+        if not source.is_file():
+            raise HTTPException(status_code=503, detail="Aufgabenhilfen nicht installiert.")
+        content = runpy.run_path(str(source))
+        return content["HINTS"], content["SOLUTIONS"]
+
+    def _require_unlocked_task(task_id: str) -> TaskId:
+        if task_id not in TASK_IDS or task_id == "1A":
+            raise HTTPException(status_code=404, detail="Keine Hilfen für diese Aufgabe.")
+        if task_id not in db.get_unlocked_tasks():
+            raise HTTPException(status_code=403, detail="Aufgabe noch nicht freigeschaltet.")
+        return cast(TaskId, task_id)
+
+    @fastapi_app.get("/api/v1/client/tasks/{task_id}/help")
+    def task_help_status(
+        task_id: str,
+        participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
+    ) -> dict[str, Any]:
+        tid = _require_unlocked_task(task_id)
+        hints, solutions = _help_content()
+        unlocked = db.get_task_help(participant.id, tid)
+        return {
+            "hints": [
+                {**entry, "text": hints[tid][entry["number"] - 1]} for entry in unlocked["hints"]
+            ],
+            "solution": solutions[tid] if unlocked["solution_unlocked_at"] else None,
+            "solution_unlocked_at": unlocked["solution_unlocked_at"],
+        }
+
+    @fastapi_app.post("/api/v1/client/tasks/{task_id}/hints/{number}")
+    async def unlock_task_hint(
+        task_id: str,
+        number: int,
+        participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
+    ) -> dict[str, Any]:
+        tid = _require_unlocked_task(task_id)
+        if number not in (1, 2, 3):
+            raise HTTPException(status_code=404, detail="Unbekannter Tipp.")
+        try:
+            db.unlock_task_help(participant.id, tid, hint_number=number)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        await sse_bus.broadcast(
+            SSEEventPayload(
+                event="progress_updated",
+                task_id=tid,
+                unlocked_tasks=db.get_unlocked_tasks(),
+                timestamp=datetime.now(UTC),
+            )
+        )
+        return task_help_status(tid, participant)
+
+    @fastapi_app.post("/api/v1/client/tasks/{task_id}/solution")
+    async def unlock_task_solution(
+        task_id: str,
+        participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
+    ) -> dict[str, Any]:
+        tid = _require_unlocked_task(task_id)
+        db.unlock_task_help(participant.id, tid)
+        await sse_bus.broadcast(
+            SSEEventPayload(
+                event="progress_updated",
+                task_id=tid,
+                unlocked_tasks=db.get_unlocked_tasks(),
+                timestamp=datetime.now(UTC),
+            )
+        )
+        return task_help_status(tid, participant)
 
     @fastapi_app.post("/api/v1/instructor/login")
     def instructor_login(
@@ -336,6 +416,22 @@ def create_server_app(
         """Clear the instructor session cookie."""
         response.delete_cookie(key=INSTRUCTOR_SESSION_COOKIE)
         return {"authenticated": False}
+
+    @fastapi_app.get("/api/v1/instructor/events")
+    async def instructor_events(
+        request: Request,
+        _instructor: str = Depends(_require_instructor),
+    ) -> EventSourceResponse:
+        async def events() -> AsyncIterator[dict[str, str]]:
+            async with sse_bus.subscribe() as queue:
+                while not await request.is_disconnected():
+                    try:
+                        payload = await asyncio.wait_for(queue.get(), timeout=15)
+                        yield {"event": payload.event, "data": payload.model_dump_json()}
+                    except TimeoutError:
+                        continue
+
+        return EventSourceResponse(events(), ping=15)
 
     @fastapi_app.get(
         "/api/v1/instructor/dashboard",

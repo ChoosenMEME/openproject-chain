@@ -7,7 +7,7 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, Field
 
@@ -119,6 +119,36 @@ class ServerDatabase:
                     revision_count INTEGER,
                     summary TEXT,
                     created_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS task_progress (
+                    participant_id INTEGER NOT NULL,
+                    task_id TEXT NOT NULL,
+                    started_at TEXT,
+                    last_run_at TEXT,
+                    run_count INTEGER NOT NULL DEFAULT 0,
+                    successful_run_count INTEGER NOT NULL DEFAULT 0,
+                    completed_at TEXT,
+                    last_check_status TEXT,
+                    PRIMARY KEY (participant_id, task_id)
+                );
+                CREATE TABLE IF NOT EXISTS counted_runs (
+                    participant_id INTEGER NOT NULL,
+                    task_id TEXT NOT NULL,
+                    run_id TEXT NOT NULL,
+                    PRIMARY KEY (participant_id, task_id, run_id)
+                );
+                CREATE TABLE IF NOT EXISTS task_hints (
+                    participant_id INTEGER NOT NULL,
+                    task_id TEXT NOT NULL,
+                    hint_number INTEGER NOT NULL CHECK (hint_number BETWEEN 1 AND 3),
+                    unlocked_at TEXT NOT NULL,
+                    PRIMARY KEY (participant_id, task_id, hint_number)
+                );
+                CREATE TABLE IF NOT EXISTS task_solutions (
+                    participant_id INTEGER NOT NULL,
+                    task_id TEXT NOT NULL,
+                    unlocked_at TEXT NOT NULL,
+                    PRIMARY KEY (participant_id, task_id)
                 );
                 CREATE TABLE IF NOT EXISTS polls (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -695,6 +725,8 @@ class ServerDatabase:
         """Delete a participant and its associated task run metrics."""
         self._ensure_initialized()
         with contextlib.closing(self._connect()) as conn, conn:
+            for table in ("task_progress", "counted_runs", "task_hints", "task_solutions"):
+                conn.execute(f"DELETE FROM {table} WHERE participant_id = ?", (participant_id,))
             conn.execute(
                 "DELETE FROM task_runs WHERE participant_id = ?",
                 (participant_id,),
@@ -711,6 +743,40 @@ class ServerDatabase:
         now = datetime.now(UTC).isoformat()
         is_valid_int = None if report.is_valid is None else (1 if report.is_valid else 0)
         with contextlib.closing(self._connect()) as conn, conn:
+            conn.execute(
+                """INSERT OR IGNORE INTO task_progress (participant_id, task_id, started_at)
+                   VALUES (?, ?, ?)""",
+                (participant_id, report.task_id, now),
+            )
+            if report.status == "waiting_hitl":
+                conn.execute(
+                    """UPDATE task_progress SET last_check_status = ?
+                       WHERE participant_id = ? AND task_id = ?""",
+                    (report.summary or report.status, participant_id, report.task_id),
+                )
+            elif report.status != "running":
+                run_id = report.run_id or f"legacy-{datetime.now(UTC).timestamp()}"
+                inserted = conn.execute(
+                    """INSERT OR IGNORE INTO counted_runs (participant_id, task_id, run_id)
+                       VALUES (?, ?, ?)""",
+                    (participant_id, report.task_id, run_id),
+                ).rowcount
+                if inserted:
+                    conn.execute(
+                        """UPDATE task_progress SET last_run_at = ?, run_count = run_count + 1,
+                           successful_run_count = successful_run_count + ?,
+                           completed_at = CASE WHEN ? THEN ? ELSE completed_at END,
+                           last_check_status = ? WHERE participant_id = ? AND task_id = ?""",
+                        (
+                            now,
+                            int(report.status == "completed"),
+                            int(report.status == "completed"),
+                            now,
+                            report.summary or report.status,
+                            participant_id,
+                            report.task_id,
+                        ),
+                    )
             conn.execute(
                 """
                 INSERT INTO task_runs (
@@ -733,6 +799,85 @@ class ServerDatabase:
                     now,
                 ),
             )
+
+    def unlock_task_help(
+        self, participant_id: int, task_id: TaskId, *, hint_number: int | None = None
+    ) -> None:
+        """Unlock one hint in sequence or the solution; repeat calls are idempotent."""
+        self._ensure_initialized()
+        now = datetime.now(UTC).isoformat()
+        with contextlib.closing(self._connect()) as conn, conn:
+            if hint_number is not None:
+                count = conn.execute(
+                    "SELECT COUNT(*) FROM task_hints WHERE participant_id = ? AND task_id = ?",
+                    (participant_id, task_id),
+                ).fetchone()[0]
+                if hint_number > count + 1:
+                    raise ValueError("Tipps müssen der Reihe nach freigeschaltet werden.")
+                conn.execute(
+                    """INSERT OR IGNORE INTO task_hints
+                       (participant_id, task_id, hint_number, unlocked_at) VALUES (?, ?, ?, ?)""",
+                    (participant_id, task_id, hint_number, now),
+                )
+            else:
+                conn.execute(
+                    """INSERT OR IGNORE INTO task_solutions
+                       (participant_id, task_id, unlocked_at) VALUES (?, ?, ?)""",
+                    (participant_id, task_id, now),
+                )
+            conn.execute(
+                """INSERT OR IGNORE INTO task_progress (participant_id, task_id, started_at)
+                   VALUES (?, ?, ?)""",
+                (participant_id, task_id, now),
+            )
+
+    def get_task_help(self, participant_id: int, task_id: TaskId) -> dict[str, Any]:
+        self._ensure_initialized()
+        with contextlib.closing(self._connect()) as conn:
+            hints = conn.execute(
+                """SELECT hint_number, unlocked_at FROM task_hints
+                   WHERE participant_id = ? AND task_id = ? ORDER BY hint_number""",
+                (participant_id, task_id),
+            ).fetchall()
+            solution = conn.execute(
+                """SELECT unlocked_at FROM task_solutions
+                   WHERE participant_id = ? AND task_id = ?""",
+                (participant_id, task_id),
+            ).fetchone()
+        return {
+            "hints": [{"number": row[0], "unlocked_at": row[1]} for row in hints],
+            "solution_unlocked_at": solution[0] if solution else None,
+        }
+
+    def list_learning_progress(self) -> dict[int, dict[str, dict[str, Any]]]:
+        """Return per-participant task activity and help timestamps for the instructor."""
+        self._ensure_initialized()
+        progress: dict[int, dict[str, dict[str, Any]]] = {}
+        with contextlib.closing(self._connect()) as conn:
+            for row in conn.execute("SELECT * FROM task_progress"):
+                progress.setdefault(int(row["participant_id"]), {})[str(row["task_id"])] = {
+                    "started_at": row["started_at"],
+                    "last_run_at": row["last_run_at"],
+                    "run_count": row["run_count"],
+                    "successful_run_count": row["successful_run_count"],
+                    "completed_at": row["completed_at"],
+                    "last_check_status": row["last_check_status"],
+                    "hints": [],
+                    "solution_unlocked_at": None,
+                }
+            for row in conn.execute("SELECT * FROM task_hints ORDER BY hint_number"):
+                entry = progress.setdefault(int(row["participant_id"]), {}).setdefault(
+                    str(row["task_id"]), {"hints": [], "solution_unlocked_at": None}
+                )
+                entry["hints"].append(
+                    {"number": row["hint_number"], "unlocked_at": row["unlocked_at"]}
+                )
+            for row in conn.execute("SELECT * FROM task_solutions"):
+                entry = progress.setdefault(int(row["participant_id"]), {}).setdefault(
+                    str(row["task_id"]), {"hints": [], "solution_unlocked_at": None}
+                )
+                entry["solution_unlocked_at"] = row["unlocked_at"]
+        return progress
 
     def build_dashboard_response(self) -> InstructorDashboardResponse:
         """Assemble the live participant matrix and plenary comparison data."""

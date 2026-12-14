@@ -195,6 +195,7 @@ class ClientRunReportRequest(BaseModel):
     """Payload for POST /api/v1/client/runs."""
 
     task_id: TaskId
+    run_id: str | None = Field(default=None, min_length=8, max_length=100)
     status: RunStatus
     is_valid: bool | None = None
     selected_method: str | None = None
@@ -228,6 +229,7 @@ class SSEEventPayload(BaseModel):
         "poll_opened",
         "poll_closed",
         "poll_results_updated",
+        "progress_updated",
     ]
     task_id: TaskId | None = None
     message: str | None = None

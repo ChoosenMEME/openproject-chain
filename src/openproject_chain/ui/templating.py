@@ -17,10 +17,10 @@ TEMPLATES_DIR = UI_DIR / "templates"
 
 TASK_LABELS: dict[TaskId, str] = {
     "1A": "1A · MCP-Agent",
-    "1B": "1B · Feedbackanalyse",
-    "2A": "2A · Lineare Planung",
-    "2B": "2B · LangGraph & HITL",
-    "2C": "2C · Time Travel",
+    "1B": "1B · Strukturierte Ausgaben",
+    "2A": "2A · LCEL-Chain",
+    "2B": "2B · LangGraph-Routing",
+    "2C": "2C · Freigabe & Checkpoints",
 }
 
 TASK_PATHS: dict[TaskId, str] = {

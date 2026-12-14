@@ -1,0 +1,138 @@
+"""Local participant code is executed in a separate process with version tracking."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from openproject_chain.client_web.execution import TaskExecutor
+from openproject_chain.client_web.workspace import ParticipantWorkspace
+from openproject_chain.config import ClientSettings
+from openproject_chain.schemas.api import (
+    ClientBootstrapResponse,
+    OpenProjectBootstrapConfig,
+    ScenarioBootstrapConfig,
+)
+
+
+def _bootstrap() -> ClientBootstrapResponse:
+    return ClientBootstrapResponse(
+        participant_id=1,
+        display_name="Test",
+        openproject=OpenProjectBootstrapConfig(
+            base_url="https://op.example.com",
+            mcp_url="https://op.example.com/mcp",
+            project_id=42,
+            project_identifier="course-42",
+            project_name="Course 42",
+        ),
+        scenario=ScenarioBootstrapConfig(
+            current_date=date(2026, 12, 14),
+            remaining_workdays=30,
+            hours_per_workday=8,
+            max_revisions=4,
+            deadline_date=date(2027, 1, 25),
+        ),
+        unlocked_tasks=["1B"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_real_subprocess_output_error_timeout_and_stale_result(tmp_path: Path) -> None:
+    settings = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspace",
+    )
+    workspace = ParticipantWorkspace(settings.workspace_dir)
+    workspace.initialize()
+    executor = TaskExecutor(settings, workspace)
+    source = workspace.file("1B")
+    source.write_text("print('real output')\n", encoding="utf-8")
+    result = await executor.run("1B", _bootstrap(), "personal-key")
+    assert result.status == "completed"
+    assert "real output" in result.stdout
+    assert "personal-key" not in result.stdout + result.stderr
+    assert executor.latest("1B").duration_sec > 0  # type: ignore[union-attr]
+
+    source.write_text("print(\n", encoding="utf-8")
+    assert executor.latest("1B").stale  # type: ignore[union-attr]
+    syntax = await executor.run("1B", _bootstrap(), "personal-key")
+    assert syntax.status == "error"
+    assert "SyntaxError" in syntax.stderr
+
+    source.write_text("import time\ntime.sleep(3)\n", encoding="utf-8")
+    timeout = await executor.run("1B", _bootstrap(), "personal-key", timeout_sec=0.1)
+    assert timeout.status == "timeout"
+
+
+@pytest.mark.asyncio
+async def test_parallel_start_is_rejected_and_run_can_be_stopped(tmp_path: Path) -> None:
+    settings = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspace",
+    )
+    workspace = ParticipantWorkspace(settings.workspace_dir)
+    workspace.initialize()
+    workspace.file("2A").write_text("import time\ntime.sleep(10)\n", encoding="utf-8")
+    executor = TaskExecutor(settings, workspace)
+    first = asyncio.create_task(executor.run("2A", _bootstrap(), "personal-key"))
+    for _ in range(100):
+        if "2A" in executor._running:
+            break
+        await asyncio.sleep(0.01)
+    with pytest.raises(RuntimeError, match="bereits ausgeführt"):
+        await executor.run("2A", _bootstrap(), "personal-key")
+    assert await executor.stop("2A")
+    assert (await first).status == "aborted"
+
+
+@pytest.mark.asyncio
+async def test_checkpoint_survives_worker_restart(tmp_path: Path) -> None:
+    settings = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspace",
+    )
+    workspace = ParticipantWorkspace(settings.workspace_dir)
+    workspace.initialize()
+    workspace.file("2C").write_text(
+        """from typing import TypedDict
+from langgraph.graph import START, END, StateGraph
+from langgraph.types import interrupt
+import workshop
+
+class State(TypedDict, total=False):
+    value: int
+    approved: bool
+
+def approve(state):
+    return {"approved": interrupt("Freigeben?")}
+
+graph = StateGraph(State)
+graph.add_node("approve", approve)
+graph.add_edge(START, "approve")
+graph.add_edge("approve", END)
+app = graph.compile(checkpointer=workshop.checkpointer)
+workshop.initial_state = lambda: {"value": 42}
+""",
+        encoding="utf-8",
+    )
+    first = await TaskExecutor(settings, workspace).run(
+        "2C", _bootstrap(), "personal-key", thread_id="restart-test"
+    )
+    assert first.status == "completed"
+    checkpoint = next(event["data"] for event in first.events if event["kind"] == "checkpoint")
+    assert checkpoint["interrupts"]
+    assert checkpoint["values"]["value"] == 42
+
+    resumed = await TaskExecutor(settings, workspace).run(
+        "2C", _bootstrap(), "personal-key", thread_id="restart-test", resume_decision=True
+    )
+    assert resumed.status == "completed"
+    final = next(event["data"] for event in resumed.events if event["kind"] == "final_state")
+    assert final["approved"] is True

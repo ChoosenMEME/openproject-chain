@@ -1,8 +1,6 @@
 """Client web interface package."""
 
 from openproject_chain.client_web.app import (
-    ClientWorkflowRunner,
-    DefaultClientWorkflowRunner,
     app,
     create_client_app,
 )
@@ -21,8 +19,6 @@ from openproject_chain.client_web.session_store import (
 __all__ = [
     "CachedClientState",
     "ClientSessionStore",
-    "ClientWorkflowRunner",
-    "DefaultClientWorkflowRunner",
     "LocalClientSession",
     "OpenProjectAccessStatus",
     "WorkshopServerClient",

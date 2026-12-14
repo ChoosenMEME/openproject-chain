@@ -2,9 +2,9 @@
 
 > **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](SERVER_SETUP.md) dokumentiert.
 
-Die Aufgaben 1A bis 2C mit Musterlösungen sind in [AUFGABEN_UND_LOESUNGEN.md](AUFGABEN_UND_LOESUNGEN.md) erklärt. Das Dokument enthält Lösungen und eignet sich zur Nachbereitung.
+Die kurzen Arbeitsaufträge stehen in [AUFGABEN_UND_LOESUNGEN.md](AUFGABEN_UND_LOESUNGEN.md). Tipps und Musterlösungen werden erst nach deiner Freischaltung über den Workshop-Server angezeigt.
 
-**OpenProject-Chain** verbindet KI-Workflows (nativer MCP-Agent, LangChain LCEL, LangGraph mit Human-in-the-Loop, Checkpointing & Time Travel) direkt mit einer **OpenProject-18-Instanz** und dem zentralen Workshop-Server (`https://dswvi.dynv6.net`).
+**OpenProject-Chain** verbindet lokal bearbeitbare Python-Aufgaben zu MCP, LangChain, LCEL und LangGraph mit einer **OpenProject-18-Instanz** und dem zentralen Workshop-Server (`https://dswvi.dynv6.net`).
 
 ---
 
@@ -96,7 +96,11 @@ cp .env.client.example .env.client
 docker compose -f compose.yml up -d
 ```
 
-Öffnen Sie im Browser **http://localhost:8080**. Persistente Daten liegen im Docker-Volume `client_data` unter `/app/data`.
+Öffnen Sie im Browser **http://localhost:8080**. Persistente Daten liegen im Docker-Volume `client_data` unter `/app/data`. Der Ordner `./workspace` ist als Bind-Mount nach `/app/workspace` eingebunden; bearbeitete Python-Dateien bleiben auf dem Host erhalten. Das Client-Image schreibt als Benutzer mit UID/GID 1000. Auf Linux muss dieser Benutzer den Host-Ordner `workspace/` beschreiben können.
+
+### Aufgaben bearbeiten
+
+Beim ersten Start werden `workspace/task_1a.py` bis `workspace/task_2c.py` angelegt. Vorhandene Dateien werden nicht überschrieben. Öffne die auf der Aufgabenseite angezeigte Datei in deinem lokalen Projektordner, ergänze die TODOs und speichere sie. Die schreibgeschützte Codeansicht aktualisiert sich automatisch. Nach dem ersten bewussten Start können 1B, 2A und 2B bei weiteren Speicherungen automatisch neu ausgeführt werden. Mit „Auf Starter zurücksetzen“ werden eigene Änderungen erst nach Bestätigung verworfen. Den Workspace-Pfad kannst du mit `WORKSPACE_DIR` anpassen.
 
 Die Image-Compose-Datei zieht bei jedem Start `ghcr.io/choosenmeme/openproject-chain-client:latest`. Für einen lokalen Build aus dem Repository verwenden Sie stattdessen `docker compose -f docker/docker-compose.client.yml up -d --build`.
 
@@ -125,35 +129,19 @@ Nach dem Start unter `http://localhost:8080` stehen folgende Bereiche bereit:
 - **Dynamische Aufgaben-Navigation & SSE**: Sobald der Dozent eine Aufgabenstufe (`1A`–`2C`) freischaltet, werden die gesperrten Menüpunkte und Dashboard-Buttons live per Server-Sent Events (SSE) aktualisiert. Ist der Workshop-Server vorübergehend nicht erreichbar, greift der Offline-Cache (`client_state_cache.json`).
 - **Dark-/Light-Mode**: Umschalter im Header (Standard: Light Mode, persistent in `localStorage`).
 - **Übersicht (`/dashboard`)**: Zeigt Ihr zugewiesenes OpenProject-Projekt, die Szenario-Rahmendaten (aktuelles Datum, Planungsbudget, feste Abgabefrist) und den Freischaltungsstatus aller fünf Aufgaben.
-- **Aufgabe 1A (`/tasks/1a`)**: Autonomer Tool-Calling-Agent über OpenProject-18-MCP (strikt Read-Only-Allowlist, ohne LangChain). Zeigt die Freitext-Antwort, Token-Verbrauch, Laufzeit und das vollständige MCP-Tool-Call-Protokoll.
-- **Aufgabe 1B (`/tasks/1b`)**: Strukturierte Feedbackanalyse mit LangChain LCEL, Pydantic (`ChangeProposal`) und deterministischer Validierung (Badges für Befunde/Schweregrade) sowie einem **Side-by-Side-Vergleich 1A vs. 1B**.
-- **Aufgabe 2A (`/tasks/2a`)**: Lineare 7-stufige Projektplanung mit automatischem Abbruch (`PlanValidationError`) und detaillierten CPM-/Aufwands-Befunden, sobald der Plan wegen zu hohem Aufwand scheitert.
-- **Aufgabe 2B (`/tasks/2b`)**: Zustandsbasierte Planung mit LangGraph-Revisionsschleife (`max_revisions = 4`), Human-in-the-Loop-Dialogen (**Eskalation** bei Budget-/Fristproblemen und **Freigabe** mit konkretem OpenProject-Diff `CREATE` / `UPDATE` / `CANCEL`) sowie `dry_run` (Standard) oder idempotentem `live_write` via `side_effects.sqlite`.
+- **Aufgabe 1A (`/tasks/1a`)**: Vollständig vorbereiteter MCP-Agent. Beobachte Antwort, Tool-Aufrufe, Projektdaten und Laufzeit.
+- **Aufgabe 1B (`/tasks/1b`)**: Ergänze ein Pydantic-Modell und verwende `with_structured_output()` sowie `invoke()` für echte Betreuerkommentare.
+- **Aufgabe 2A (`/tasks/2a`)**: Verbinde vorbereitete LangChain-Runnables mit LCEL (`|`, `RunnablePassthrough.assign()`).
+- **Aufgabe 2B (`/tasks/2b`)**: Verbinde LangGraph-Nodes und leite ungültige Pläne höchstens viermal zu `revise` zurück.
+- **Aufgabe 2C (`/tasks/2c`)**: Ergänze `interrupt()` und einen SQLite-Checkpointer. Bestätige angezeigte Änderungen ausdrücklich in der Oberfläche, bevor OpenProject beschrieben wird.
 - **Umfragen (`/polls`)**: Live-Umfragen des Dozenten (Einfachauswahl, Mehrfachauswahl, Skala, Freitext). Ein Zähler-Badge in der Seitenleiste zeigt, wie viele **offene, noch unbeantwortete** Fragen anstehen. Neue Fragen, Schließungen und – sofern freigegeben – Ergebnisse erscheinen live per SSE/HTMX ohne Seitenreload. Solange eine Frage offen ist, können Sie Ihre Antwort beliebig oft ändern (pro Frage zählt nur die letzte Antwort); danach ist sie gesperrt. Bei anonymen Umfragen sieht niemand Ihren Namen. Ein gerade ausgefülltes Formular wird bei Listenänderungen nicht überschrieben. Umfragen benötigen eine Verbindung zum Workshop-Server (kein Offline-Cache). Tastatur: Alle Optionen sind per Tab/Pfeiltasten/Leertaste bedienbar.
-- **Aufgabe 2C (`/tasks/2c`)**: Checkpoint-Historie aus `checkpoints.sqlite`, **Interrupt/Resume** (auch nach Neustart), deterministisches **Dry-Run-Replay** ab beliebigen `checkpoint_id`s, **Fork** vor der Methodenwahl mit alternativer Forschungsmethode sowie **8-Kriterien-Vergleich** (Original vs. Fork).
-
 ---
 
 ## 5. Client-CLI-Referenz
 
-Alle Aufgaben und Checks lassen sich auch direkt im Terminal ausführen. Bei der Auflösung von Projekt/Key gilt die Priorität **CLI-Flags > `client_session.json` > lokale Env-Variablen**.
-
-| Befehl | Beschreibung | Wichtige Optionen |
-|---|---|---|
-| `openproject-chain ui` | Startet das lokale Client-Webinterface | `--host`, `--port` |
-| `openproject-chain check` | Prüft Workshop-Server, OpenProject REST & MCP, optional LLM | `--project-id`, `--api-key`, `--check-llm`, `--auth-scheme` |
-| `openproject-chain task1a` | Führt Aufgabe 1A (MCP-Agent ohne LangChain) aus | `--project-id`, `--mcp-url`, `--api-key`, `--max-iterations`, `--auth-scheme` |
-| `openproject-chain task1b` | Führt Aufgabe 1B (LCEL + Pydantic + Validierung) aus | `--project-id`, `--mcp-url`, `--api-key`, `--auth-scheme` |
-| `openproject-chain compare-1a-1b` | Zeigt den Vergleich der letzten 1A/1B-Artefakte | `--run-1a`, `--run-1b` |
-| `openproject-chain task2a` | Führt Aufgabe 2A (lineare 7-Stufen-Kette) aus | `--project-id`, `--mcp-url`, `--api-key`, `--current-date`, `--auth-scheme` |
-| `openproject-chain task2b-start` | Startet einen LangGraph-Run für Aufgabe 2B | `--thread-id`, `--execution-mode` (`dry_run` \| `live_write`), `--current-date` |
-| `openproject-chain task2b-resume` | Setzt einen pausierten Thread per `Command(resume=...)` fort | `--thread-id`, `--action`, `--feedback`, `--forced-method`, `--execution-mode` |
-| `openproject-chain task2c-history` | Listet Checkpoints aus `checkpoints.sqlite` tabellarisch auf | `--thread-id` |
-| `openproject-chain task2c-replay` | Führt deterministisches Dry-Run-Replay ab Checkpoint aus | `--thread-id`, `--checkpoint-id` |
-| `openproject-chain task2c-fork` | Erstellt einen Fork mit alternativer Forschungsmethode | `--thread-id`, `--method`, `--checkpoint-id` |
+Die Aufgaben werden über das lokale Webinterface mit den Dateien in `workspace/` ausgeführt. Die CLI enthält weiterhin `openproject-chain ui`, `serve`, `check`, `provision-csv` und `version`. Der Befehl `check` prüft Workshop-Server, OpenProject und optional die LLM-Verbindung ohne Aufgaben auszuführen.
 
 ---
-
 ## 6. Troubleshooting (Client)
 
 - **PowerShell blockiert `.\.venv\Scripts\Activate.ps1`:**

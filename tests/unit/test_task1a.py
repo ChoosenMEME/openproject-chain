@@ -250,3 +250,79 @@ async def test_run_task1a_tool_loop_blocks_rogue_write_and_saves_artifact(
     assert "tool_calls_log" in artifact_data
     assert "token_usage" in artifact_data
     assert "duration_sec" in artifact_data
+
+
+@pytest.mark.asyncio
+async def test_scoped_agent_overrides_project_and_blocks_foreign_comments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = [
+        _FakeTool(
+            name="search_work_packages", description="Search", inputSchema={"type": "object"}
+        ),
+        _FakeTool(
+            name="list_work_package_comments",
+            description="Comments",
+            inputSchema={"type": "object"},
+        ),
+    ]
+    session = _FakeSession(tools)
+
+    @asynccontextmanager
+    async def factory() -> AsyncIterator[_FakeSession]:
+        yield session
+
+    mcp = OpenProjectMCPClient(
+        "https://op.example.com/mcp", "tok", assigned_project_id=42, session_factory=factory
+    )
+
+    async def known_packages(_project_id: int) -> list[dict[str, int]]:
+        return [{"id": 104}]
+
+    monkeypatch.setattr(mcp, "search_work_packages", known_packages)
+    llm = _FakeOpenAIClient(
+        [
+            _FakeCompletion(
+                choices=[
+                    _FakeChoice(
+                        message=_FakeMessage(
+                            content=None,
+                            tool_calls=[
+                                _FakeToolCall(
+                                    id="search",
+                                    function=_FakeFn(
+                                        name="search_work_packages", arguments='{"project_id": 99}'
+                                    ),
+                                ),
+                                _FakeToolCall(
+                                    id="comments",
+                                    function=_FakeFn(
+                                        name="list_work_package_comments",
+                                        arguments='{"work_package_id": 999}',
+                                    ),
+                                ),
+                            ],
+                        )
+                    )
+                ],
+                usage=_FakeUsage(1, 1, 2),
+            ),
+            _FakeCompletion(
+                choices=[_FakeChoice(message=_FakeMessage(content="Fertig"))],
+                usage=_FakeUsage(1, 1, 2),
+            ),
+        ]
+    )
+    settings = ClientSettings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    result = await run_task1a(
+        mcp,
+        42,
+        settings,
+        openai_client=llm,
+        allowed_tool_names={"search_work_packages", "list_work_package_comments"},
+        save_artifact=False,
+    )
+    assert result.tool_calls_log[0].arguments["project_id"] == 42
+    assert session.called_tools == ["search_work_packages"]
+    error = result.tool_calls_log[1].error
+    assert error is not None and "zugewiesenen Projekt" in error
