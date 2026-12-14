@@ -29,7 +29,10 @@ result = agent.invoke({"messages": [("user", PROMPT)]})""",
     needs_scope_change: bool = Field(description="Muss der Projektplan dafür geändert werden?")
 
 chain = prompt | get_llm().with_structured_output(Recommendation)
-result = chain.invoke({"work_package": comment.work_package_title, "comment_body": comment.body})""",
+result = chain.invoke({
+    "work_package": comment.work_package_title,
+    "comment_body": comment.body,
+})""",
     ),
     "2A": (
         "Eine LangGraph-Node gibt immer nur die Felder als Dictionary zurück, die sie "
@@ -73,9 +76,13 @@ result = app.invoke(initial_state(), config={"recursion_limit": 12})""",
         'Speichere das Ergebnis von interrupt({"question": "Geprüften Plan in OpenProject '
         'übernehmen?", "plan": state["plan"]}) in decision und gib '
         '{"approved": bool(decision), "history": [...]} zurück. Damit LangGraph den Zustand '
-        "während der Pause speichern kann, braucht compile() zwingend checkpointer=get_checkpointer().",
+        "während der Pause speichern kann, braucht compile() "
+        "zwingend checkpointer=get_checkpointer().",
         """def approval_node(state: PlanState) -> dict:
-    decision = interrupt({"question": "Geprüften Plan in OpenProject übernehmen?", "plan": state["plan"]})
+    decision = interrupt({
+        "question": "Geprüften Plan in OpenProject übernehmen?",
+        "plan": state["plan"],
+    })
     return {
         "approved": bool(decision),
         "history": [f"approval: {'freigegeben' if decision else 'abgelehnt'}"],
@@ -129,7 +136,9 @@ comments = project.get_comments()
 
 class Recommendation(BaseModel):
     recommendation: str = Field(description="Konkrete nächste Aktion in einem Satz")
-    priority: Literal["hoch", "mittel", "niedrig"] = Field(description="Dringlichkeit für die Abgabe")
+    priority: Literal["hoch", "mittel", "niedrig"] = Field(
+        description="Dringlichkeit für die Abgabe"
+    )
     needs_scope_change: bool = Field(description="Muss der Projektplan dafür geändert werden?")
 
 
