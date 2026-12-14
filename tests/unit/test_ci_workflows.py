@@ -35,6 +35,12 @@ def test_ci_workflow_structure() -> None:
 
     jobs = wf["jobs"]
     assert set(jobs) == {"lint", "unit-tests", "docker-build-check"}
+    for job in jobs.values():
+        uses_list = [str(step.get("uses", "")) for step in job["steps"]]
+        assert "actions/checkout@v6" in uses_list
+    for name in ("lint", "unit-tests"):
+        uses_list = [str(step.get("uses", "")) for step in jobs[name]["steps"]]
+        assert "astral-sh/setup-uv@v7" in uses_list
 
     lint_runs = [step["run"] for step in jobs["lint"]["steps"] if "run" in step]
     assert "uv run ruff check ." in lint_runs
@@ -46,6 +52,9 @@ def test_ci_workflow_structure() -> None:
 
     docker_job = jobs["docker-build-check"]
     assert docker_job["strategy"]["matrix"]["target"] == ["server", "client"]
+    docker_uses = [str(step.get("uses", "")) for step in docker_job["steps"]]
+    assert "docker/setup-buildx-action@v4" in docker_uses
+    assert "docker/build-push-action@v7" in docker_uses
     build_step = next(
         step
         for step in docker_job["steps"]
@@ -74,9 +83,12 @@ def test_docker_publish_workflow_structure() -> None:
 
     steps = publish_job["steps"]
     uses_list = [str(step.get("uses", "")) for step in steps]
-    assert "docker/setup-qemu-action@v3" in uses_list
-    assert "docker/setup-buildx-action@v3" in uses_list
-    assert "docker/login-action@v3" in uses_list
+    assert "actions/checkout@v6" in uses_list
+    assert "docker/setup-qemu-action@v4" in uses_list
+    assert "docker/setup-buildx-action@v4" in uses_list
+    assert "docker/login-action@v4" in uses_list
+    assert "docker/metadata-action@v6" in uses_list
+    assert "docker/build-push-action@v7" in uses_list
 
     meta_step = next(
         step for step in steps if str(step.get("uses", "")).startswith("docker/metadata-action@")
