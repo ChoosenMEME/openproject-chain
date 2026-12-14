@@ -389,10 +389,10 @@
             {% for project in p.access_projects if project.project_id == p.project_id or p.project_id == 0 %}
             {% if p.project_id == 0 %}<small class="opc-truncate">{{ project.project_name }}</small>{% endif %}
             <div class="ds-row" style="gap: 4px;" aria-label="Vom Client gemeldete Arbeitspaket-Berechtigungen">
-              <span class="ds-status {{ 'success' if project.permissions.read else 'danger' }}" title="Lesen">R:{{ 'Ja' if project.permissions.read else 'Nein' }}</span>
-              <span class="ds-status {{ 'success' if project.permissions.create else 'danger' }}" title="Erstellen">C:{{ 'Ja' if project.permissions.create else 'Nein' }}</span>
-              <span class="ds-status {{ 'success' if project.permissions.edit else 'danger' }}" title="Bearbeiten">E:{{ 'Ja' if project.permissions.edit else 'Nein' }}</span>
-              <span class="ds-status {{ 'success' if project.permissions.delete else 'warning' }}" title="Löschen">D:{{ 'Ja' if project.permissions.delete else ('Nein' if project.permissions.delete is sameas false else '?') }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.read else 'danger' }}">Lesen: {{ 'Ja' if project.permissions.read else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.create else 'danger' }}">Erstellen: {{ 'Ja' if project.permissions.create else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.edit else 'danger' }}">Bearbeiten: {{ 'Ja' if project.permissions.edit else 'Nein' }}</span>
+              <span class="ds-status {{ 'success' if project.permissions.delete else 'warning' }}">Löschen: {{ 'Ja' if project.permissions.delete else ('Nein' if project.permissions.delete is sameas false else 'Nicht nachgewiesen') }}</span>
             </div>
             {% endfor %}
             {% if p.project_id and not p.access_projects %}<small class="muted">Rechte offen</small>{% endif %}
