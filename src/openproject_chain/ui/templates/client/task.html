@@ -6,7 +6,7 @@
 {% block content %}
 <div class="ds-page-head">
   <div>
-    <h1>Aufgabe {{ task_id }} – {{ title }}</h1>
+    <h1>{{ title }}</h1>
     <p>{{ goal }}</p>
     <span class="ds-status {{ 'success' if check_status == 'Erfolgreich abgeschlossen' else 'progress' }}">{{ check_status }}</span>
   </div>
@@ -100,74 +100,13 @@
 <div id="task-error" class="opc-banner danger" role="alert"{% if not error %} hidden{% endif %}>{{ error or '' }}</div>
 {% if task_id == '2C' and pending %}
 <section class="ds-card ds-stack">
-  <h2>Plan zur Freigabe</h2>
+  <h2>Arbeitspaket zur Freigabe</h2>
   {% if approval_preview %}
-  <p><strong>Entscheidungsfrage:</strong> {{ approval_preview.question }}</p>
-  <div class="ds-row">
-    <span class="ds-badge">Validierung: {{ 'gültig' if approval_preview.valid else 'ungültig' }}</span>
-    <span class="ds-badge">Revisionen: {{ approval_preview.revisions }}</span>
-    <span class="ds-badge">{{ approval_preview.counts.create }} neu</span>
-    <span class="ds-badge">{{ approval_preview.counts.update }} angepasst</span>
-    <span class="ds-badge">{{ approval_preview.counts.cancel }} abgebrochen</span>
-    <span class="ds-badge">{{ approval_preview.counts.keep }} unverändert</span>
-  </div>
-  {% if approval_preview.method_name or approval_preview.adjusted_research_question %}
-  <div class="ds-stack">
-    {% if approval_preview.method_name %}
-    <p><strong>Gewählte Methode:</strong> {{ approval_preview.method_name }}{% if approval_preview.method_rationale %} — {{ approval_preview.method_rationale }}{% endif %}{% if approval_preview.data_source %} (Datenbasis: {{ approval_preview.data_source }}){% endif %}</p>
-    {% endif %}
-    {% if approval_preview.adjusted_research_question %}
-    <p><strong>Angepasste Forschungsfrage:</strong> {{ approval_preview.adjusted_research_question }}</p>
-    {% endif %}
-    {% if approval_preview.plan_rationale %}
-    <p class="ds-muted">Begründung: {{ approval_preview.plan_rationale }}</p>
-    {% endif %}
-  </div>
+  <p><strong>Quellkommentar:</strong> {{ approval_preview.comment.body }}</p>
+  <p><strong>Titel:</strong> {{ approval_preview.proposal.title }}</p>
+  <p><strong>Beschreibung:</strong> {{ approval_preview.proposal.description }}</p>
   {% endif %}
-  {% if approval_preview.metrics.total_effort_days is not none %}
-  <p class="ds-muted">Gesamtaufwand: {{ approval_preview.metrics.total_effort_days }} AT | Kritischer Pfad: {{ approval_preview.metrics.critical_path_days }} AT | Puffer: {{ approval_preview.metrics.buffer_days }} AT{% if approval_preview.metrics.deadline_date %} | Frist: {{ approval_preview.metrics.deadline_date }}{% endif %}</p>
-  {% endif %}
-  {% if approval_preview.changes %}
-  <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand (Vorher &rarr; Nachher)</th><th>Abhängigkeiten (Vorher &rarr; Nachher)</th><th>Zeitraum</th><th>Beschreibung</th></tr></thead><tbody>
-  {% for item in approval_preview.changes %}
-  <tr>
-    <td><strong>{{ item.title }}</strong><br><span class="ds-muted">{{ item.ref_id }}{% if item.openproject_id %}, #{{ item.openproject_id }}{% endif %} ({{ item.work_package_type }})</span>{% if item.old_title and item.old_title != item.title %}<br><span class="ds-muted">Vorher: {{ item.old_title }}</span>{% endif %}</td>
-    <td><span class="ds-badge">{{ item.action_label }}</span>{% if item.old_status and item.old_status != item.new_status %}<br><span class="ds-muted">{{ item.old_status }} &rarr; {{ item.new_status }}</span>{% endif %}</td>
-    <td>{% if item.old_effort_days is not none %}{{ item.old_effort_days }} AT &rarr; {% endif %}{{ item.new_effort_days }} AT</td>
-    <td>{% if item.old_depends_on %}{{ item.old_depends_on|join(', ') }} &rarr; {% endif %}{{ item.new_depends_on|join(', ') or '–' }}</td>
-    <td>{% if item.old_due_date and item.old_due_date != item.new_due_date %}<span class="ds-muted">Vorher bis {{ item.old_due_date }}</span><br>{% endif %}{{ item.new_start_date or '–' }} bis {{ item.new_due_date or '–' }}</td>
-    <td>{{ item.description }}</td>
-  </tr>
-  {% endfor %}
-  </tbody></table></div>
-  {% else %}
-  <p>Keine Änderungen an bestehenden Arbeitspaketen vorgesehen.</p>
-  {% endif %}
-  {% if approval_preview.unchanged %}
-  <details class="ds-details">
-    <summary>Unveränderte Arbeitspakete ({{ approval_preview.unchanged|length }})</summary>
-    <ul>
-      {% for item in approval_preview.unchanged %}
-      <li>{{ item.ref_id }}{% if item.openproject_id %} (#{{ item.openproject_id }}){% endif %}: {{ item.title }} ({{ item.effort_days }} AT, {{ item.status }})</li>
-      {% endfor %}
-    </ul>
-  </details>
-  {% endif %}
-  {% if approval_preview.history %}
-  <details class="ds-details">
-    <summary>Graph-Verlauf bis zum Checkpoint ({{ approval_preview.history|length }} Schritte)</summary>
-    <ol>
-      {% for step in approval_preview.history %}
-      <li>{{ step }}</li>
-      {% endfor %}
-    </ol>
-  </details>
-  {% endif %}
-  {% else %}
-  <p>Der Workflow ist am Checkpoint {{ pending.checkpoint_id }} pausiert. Prüfe jede Änderung vor der Entscheidung.</p>
-  <p>Validierung: {{ 'gültig' if pending.values.valid else 'ungültig' }}</p>
-  {% endif %}
-  <p class="ds-muted">Checkpoint: {{ pending.checkpoint_id }} | Thread: {{ pending.thread_id }}</p>
+  <p>Wird nur nach deiner Freigabe im vorgesehenen Workflow angelegt.</p>
   <div class="ds-row">
     <form method="post" action="/tasks/2c/decision" onsubmit="return confirm('Die angezeigten Änderungen jetzt in OpenProject übernehmen?')">
       <input type="hidden" name="decision" value="approve">
@@ -199,54 +138,30 @@
   {% elif task_id == '1B' %}
     {% set recommendations = result.events|selectattr('kind', 'equalto', 'structured_result')|list %}
     {% if recommendations %}
-    <div class="ds-table-wrap"><table class="ds-table task-wrap-table"><thead><tr><th>Arbeitspaket</th><th>Betreuerkommentar</th><th>Empfehlung</th><th>Priorität</th><th>Planänderung</th></tr></thead><tbody>
-    {% for item in recommendations %}<tr><td>{{ item.data.source.work_package_title or ('#' ~ (item.data.source.work_package_id or '–')) }}</td><td>{{ item.data.source.body or item.data.source }}</td><td>{{ item.data.result.recommendation or '–' }}</td><td class="task-nowrap">{{ item.data.result.priority or 'Unbekannt' }}</td><td class="task-nowrap">{{ 'Ja' if item.data.result.needs_scope_change else 'Nein' }}</td></tr>{% endfor %}
+    <div class="ds-table-wrap"><table class="ds-table task-wrap-table"><thead><tr><th>Arbeitspaket</th><th>Betreuerkommentar</th><th>Empfehlung</th><th>Priorität</th><th>Handlungsbedarf</th></tr></thead><tbody>
+    {% for item in recommendations %}<tr><td>{{ item.data.source.work_package_title or ('#' ~ (item.data.source.work_package_id or '–')) }}</td><td>{{ item.data.source.body or item.data.source }}</td><td>{{ item.data.result.recommendation or '–' }}</td><td class="task-nowrap">{{ item.data.result.priority or 'Unbekannt' }}</td><td class="task-nowrap">{{ 'Ja' if item.data.result.action_required else 'Nein' }}</td></tr>{% endfor %}
     </tbody></table></div>
-    {% endif %}
-  {% elif task_id == '2A' %}
-    {% set edges = result.events|selectattr('kind', 'equalto', 'graph_edges')|list %}
-    {% set final = result.events|selectattr('kind', 'equalto', 'final_state')|list %}
-    {% if edges %}<h3>Graph-Struktur</h3><div class="ds-row">{% for edge in edges[-1].data %}<span class="ds-status">{{ edge['from'] }} → {{ edge.to }}</span>{% endfor %}</div>{% endif %}
-    {% if final %}
-    {% set st = final[-1].data %}
-    <p>Plan gültig: {{ 'Ja' if st.valid else 'Nein' }} · Fehler: {{ (st.issues or [])|length }}</p>
-    {% if st.history %}<p>Verlauf (Reducer): {{ st.history|join(' → ') }}</p>{% endif %}
-    {% if st.method %}<p><strong>Methode:</strong> {{ st.method.method_name or st.method }}</p>{% endif %}
-    {% if st.question %}<p><strong>Forschungsfrage:</strong> {{ st.question }}</p>{% endif %}
-    {% if st.issues %}<ul>{% for issue in st.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% endif %}
-    {% if st.plan and st.plan.work_packages %}
-    <div class="ds-table-wrap"><table class="ds-table task-wrap-table"><thead><tr><th>Ref</th><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand</th><th>Phase</th><th>Abhängigkeiten</th></tr></thead><tbody>
-    {% for wp in st.plan.work_packages %}<tr><td class="task-nowrap">{{ wp.ref_id }}</td><td>{{ wp.title }}</td><td class="task-nowrap">{{ wp.action }}</td><td class="task-nowrap">{{ wp.effort_days }} AT</td><td class="task-nowrap">{{ wp.phase }}</td><td>{{ wp.depends_on|join(', ') or '–' }}</td></tr>{% endfor %}
-    </tbody></table></div>
-    {% endif %}
-    <details><summary>Rohdaten (JSON)</summary><pre class="task-output">{{ st.plan|tojson(indent=2) }}</pre></details>
     {% endif %}
   {% elif task_id == '2B' %}
-    {% set edges = result.events|selectattr('kind', 'equalto', 'graph_edges')|list %}
+    {% set checks = result.events|selectattr('kind', 'equalto', 'proposal_validation')|list %}
+    {% for item in checks %}
+    <article class="ds-card">
+      <h3>{{ "Entwurf" if loop.first else "Korrektur " ~ loop.index0 }}</h3>
+      <p><strong>{{ item.data.proposal.title or "Titel fehlt" }}</strong></p>
+      <p>{{ item.data.proposal.description or "Beschreibung fehlt" }}</p>
+      {% if item.data.issues %}
+      <ul>{% for issue in item.data.issues %}<li>{{ issue }}</li>{% endfor %}</ul>
+      {% else %}<p>Formale Prüfung bestanden.</p>{% endif %}
+    </article>
+    {% endfor %}
     {% set nodes = result.events|selectattr('kind', 'equalto', 'node')|list %}
-    {% set final = result.events|selectattr('kind', 'equalto', 'final_state')|list %}
-    {% if edges %}<h3>Tatsächlicher Graph</h3><div class="ds-row">{% for edge in edges[0].data %}<span class="ds-status">{{ edge['from'] }} → {{ edge.to }}</span>{% endfor %}</div>{% endif %}
-    {% if nodes %}<p>Ausgeführte Nodes: {% for node in nodes %}{{ node.data }}{% if not loop.last %} → {% endif %}{% endfor %}</p>{% endif %}
-    {% if final %}
-    {% set st = final[-1].data %}
-    <p>Revisionen: {{ st.revisions or 0 }} · Plan gültig: {{ 'Ja' if st.valid else 'Nein' }}</p>
-    {% if st.history %}<p>Verlauf: {{ st.history|join(' → ') }}</p>{% endif %}
-    {% if st.method %}<p><strong>Methode:</strong> {{ st.method.method_name or st.method }}</p>{% endif %}
-    {% if st.question %}<p><strong>Forschungsfrage:</strong> {{ st.question }}</p>{% endif %}
-    {% if st.issues %}<ul>{% for issue in st.issues %}<li>{{ issue }}</li>{% endfor %}</ul>{% endif %}
-    {% if st.plan and st.plan.work_packages %}
-    <div class="ds-table-wrap"><table class="ds-table task-wrap-table"><thead><tr><th>Ref</th><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand</th><th>Phase</th><th>Abhängigkeiten</th></tr></thead><tbody>
-    {% for wp in st.plan.work_packages %}<tr><td class="task-nowrap">{{ wp.ref_id }}</td><td>{{ wp.title }}</td><td class="task-nowrap">{{ wp.action }}</td><td class="task-nowrap">{{ wp.effort_days }} AT</td><td class="task-nowrap">{{ wp.phase }}</td><td>{{ wp.depends_on|join(', ') or '–' }}</td></tr>{% endfor %}
-    </tbody></table></div>
-    {% endif %}
-    <details><summary>Rohdaten (JSON)</summary><pre class="task-output">{{ st|tojson(indent=2) }}</pre></details>
-    {% endif %}
+    <p>Verlauf: {% for node in nodes %}{{ node.data }}{% if not loop.last %} → {% endif %}{% endfor %}</p>
   {% elif task_id == '2C' %}
     {% set checkpoints = result.events|selectattr('kind', 'equalto', 'checkpoint')|list %}
     {% if checkpoints %}<p>Gespeicherter Checkpoint: {{ checkpoints[-1].data.checkpoint_id }}</p>{% endif %}
     {% set applied = result.events|selectattr('kind', 'equalto', 'applied_changes')|list %}
     {% if applied %}
-      <p><strong>In OpenProject übernommen:</strong> {{ applied[-1].data.created }} erstellt, {{ applied[-1].data.updated }} geändert, {{ applied[-1].data.canceled }} abgebrochen, {{ applied[-1].data.skipped }} bereits angewendet.</p>
+      <p><strong>In OpenProject übernommen:</strong> {{ applied[-1].data.created }} erstellt, {{ applied[-1].data.skipped }} bereits vorhanden.</p>
     {% elif result.final_state and result.final_state.get('approved') is sameas false and not pending %}
       <p><strong>Abgelehnt:</strong> Keine Änderungen in OpenProject übernommen.</p>
     {% endif %}

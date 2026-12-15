@@ -33,181 +33,39 @@ from openproject_chain.ui.templating import get_templates
 AccessChecker = Callable[..., OpenProjectAccessStatus]
 
 TASK_INFO = {
-    "1A": (
-        "LangChain Agent & @tool",
-        "Definiere ein eigenes @tool und verbinde es mit OpenProject-MCP-Tools.",
-    ),
-    "1B": (
-        "Prompt-Pipeline & Pydantic",
-        "Nutze ChatPromptTemplate und with_structured_output() für Kommentare.",
-    ),
-    "2A": (
-        "LangGraph State & Node",
-        "Verwende einen State mit Reducer und baue einen linearen StateGraph.",
-    ),
-    "2B": (
-        "LangGraph Zyklus & Limit",
-        "Steuere eine Korrekturschleife mit decide() und recursion_limit.",
-    ),
-    "2C": (
-        "Interrupt & Checkpointer",
-        "Pausiere den Graphen per interrupt() und setze ihn nach Freigabe fort.",
-    ),
+    "1A": ("1 – Projekt verstehen", "Beobachte einen LangChain-Agenten."),
+    "1B": ("2 – Feedback auswerten", "Erstelle strukturierte Empfehlungen."),
+    "2B": ("3 – Vorschlag prüfen", "Baue eine Korrekturschleife."),
+    "2C": ("4 – Arbeitspaket erstellen", "Ergänze die menschliche Freigabe."),
 }
 
 TASK_DETAILS: dict[TaskId, dict[str, Any]] = {
     "1A": {
-        "summary": (
-            "Du baust deinen ersten LangChain-Agenten mit create_agent(). Die Datumsberechnung "
-            "in days_until(deadline_iso), die MCP-Tools (get_mcp_tools) und der PROMPT sind in "
-            "workspace/task_1a.py bereits fertig vorbereitet."
-        ),
-        "steps": [
-            (
-                "Ergänze @tool und einen klaren Docstring (inkl. Datumsformat YYYY-MM-DD) "
-                "über days_until."
-            ),
-            (
-                "Erstelle den Agenten mit create_agent(model=get_llm(), "
-                "tools=[*mcp_tools, days_until], system_prompt=...)."
-            ),
-            'Starte den Agenten mit agent.invoke({"messages": [("user", PROMPT)]}).',
-        ],
-        "checks": [
-            "days_until ist als LangChain-BaseTool mit nicht-leerer description registriert.",
-            "create_agent wurde verwendet und liefert eine finale AIMessage.",
-            (
-                "Mindestens ein OpenProject-MCP-Aufruf (search_work_packages) war ohne "
-                "Tool-Fehler erfolgreich."
-            ),
-        ],
-        "mode_note": "Strikt lesend – in OpenProject werden keine Daten verändert.",
+        "summary": "Finde heraus, welche Arbeitspakete noch offen sind.",
+        "steps": ["Führe die fertige Datei aus.", "Untersuche die Tool-Aufrufe.",
+                  "Optional: Verändere die Frage im Prompt."],
+        "checks": ["Der Agent liefert eine Antwort und liest Arbeitspakete."],
+        "mode_note": "Lesend",
     },
     "1B": {
-        "summary": (
-            "Du wertest Betreuerkommentare strukturiert mit ChatPromptTemplate und einem "
-            "Pydantic-Schema aus. Die Kommentarschleife über project.get_comments() sowie "
-            "recommendation und priority sind bereits vorgegeben."
-        ),
-        "steps": [
-            (
-                "Ergänze im Modell Recommendation das Feld needs_scope_change: bool "
-                "mit Field(description=...)."
-            ),
-            (
-                "Erstelle prompt = ChatPromptTemplate.from_messages([...]) (inkl. Hinweis auf "
-                "scherzhafte Kommentare ohne Handlungsbedarf)."
-            ),
-            (
-                "Verbinde prompt | get_llm().with_structured_output(Recommendation) und rufe "
-                "chain.invoke(...) in der Schleife auf."
-            ),
-        ],
-        "checks": [
-            (
-                "Recommendation enthält recommendation (str), priority (hoch/mittel/niedrig) "
-                "und needs_scope_change (bool)."
-            ),
-            "ChatPromptTemplate wurde verwendet.",
-            (
-                "Jeder vorhandene Kommentar wird genau einmal mit gültiger Quelle "
-                "(source=comment) ausgewertet."
-            ),
-        ],
-        "mode_note": "Strikt lesend – in OpenProject werden keine Daten verändert.",
-    },
-    "2A": {
-        "summary": (
-            "Einstieg in LangGraph ohne Schleife: Nach einer Planänderungs-Eskalation "
-            "(Interviews fallen weg) erzeugt generate_plan einen Entwurf, den deine eigene "
-            "Node validate_node deterministisch prüft. PlanState (inkl. operator.add-Reducer) "
-            "und check_plan_rules() sind vorgegeben."
-        ),
-        "steps": [
-            (
-                'Gib in validate_node(state) das State-Delta mit "issues", "valid" und '
-                '"history" (als Liste) zurück.'
-            ),
-            (
-                'Erstelle StateGraph(PlanState) und registriere die Nodes "generate" '
-                '(generate_plan) und "validate" (validate_node).'
-            ),
-            (
-                'Verbinde START -> "generate" -> "validate" -> END und kompiliere zu '
-                "app = graph.compile()."
-            ),
-        ],
-        "checks": [
-            (
-                "PlanState.history nutzt Annotated[..., operator.add] und enthält mindestens "
-                "2 Verlaufseinträge."
-            ),
-            "Der Graph ist linear (ohne Zyklus) und führt generate -> validate aus.",
-            "Im Endzustand sind plan (nicht leer) und valid (bool) vorhanden.",
-        ],
-        "mode_note": "Strikt lesend – in OpenProject werden keine Daten verändert.",
+        "summary": "Welche Betreuerkommentare erfordern wirklich eine Aktion?",
+        "steps": ["Ergänze die Chain an der TODO-Stelle.", "Vergleiche die Empfehlungen."],
+        "checks": ["Für jeden Kommentar entsteht eine strukturierte Empfehlung."],
+        "mode_note": "Lesend",
     },
     "2B": {
-        "summary": (
-            "Erweitere den linearen Graphen um eine bedingte Korrekturschleife: Bei "
-            "Validierungsfehlern überarbeitet revise_plan den Entwurf so lange, bis er gültig "
-            "ist oder 4 Revisionen erreicht sind."
-        ),
-        "steps": [
-            (
-                'Implementiere decide(state): gib END zurück, wenn state["valid"] True oder '
-                'state["revisions"] >= 4; sonst "revise".'
-            ),
-            (
-                'Registriere die Node "revise" (revise_plan) und die Rückkante '
-                '"revise" -> "validate".'
-            ),
-            (
-                'Ergänze add_conditional_edges("validate", decide, ["revise", END]) und starte '
-                'mit config={"recursion_limit": 12}.'
-            ),
-        ],
-        "checks": [
-            ("Unit-Check auf decide(state) für valid=True, revisions=4 und revisions=1 besteht."),
-            (
-                "Der Graph enthält den Zyklus revise -> validate und die Conditional Edge "
-                "ab validate."
-            ),
-            "Keine GraphRecursionError und revisions <= 4 im Endzustand.",
-        ],
-        "mode_note": "Strikt lesend – in OpenProject werden keine Daten verändert.",
+        "summary": "Ein unvollständiger Entwurf soll automatisch verbessert werden.",
+        "steps": ["Ergänze decide: gültig oder zweimal korrigiert bedeutet Ende.",
+                  "Ersetze die feste Endkante durch eine bedingte Kante."],
+        "checks": ["Der Graph prüft und korrigiert höchstens zweimal."],
+        "mode_note": "Lesend",
     },
     "2C": {
-        "summary": (
-            "Human-in-the-Loop mit LangGraph: Bevor ein gültiger Plan in OpenProject geschrieben "
-            "wird, pausiert der Graph an approval_node per interrupt(). Nach deiner Freigabe in "
-            "der Oberfläche setzt der Runner den gespeicherten Checkpoint fort."
-        ),
-        "steps": [
-            (
-                'Pausiere in approval_node(state) mit decision = interrupt({"question": ..., '
-                '"plan": state["plan"]}).'
-            ),
-            'Gib {"approved": bool(decision), "history": [...]} zurück.',
-            "Kompiliere den Graphen zwingend mit checkpointer=get_checkpointer() zu app.",
-        ],
-        "checks": [
-            (
-                "Phase 1 pausiert sauber am Checkpoint (__interrupt__) und zeigt die geplanten "
-                "Änderungen zur Prüfung."
-            ),
-            (
-                "Phase 2 setzt nach ausdrücklicher Freigabe in der Oberfläche mit "
-                "Command(resume=True) fort."
-            ),
-            (
-                "apply_plan_to_openproject prüft Projektstand und Berechtigungen erneut und "
-                "übernimmt die Änderungen."
-            ),
-        ],
-        "mode_note": (
-            "Schreibt erst nach deiner ausdrücklichen Freigabe in der Oberfläche nach OpenProject."
-        ),
+        "summary": "Entscheide selbst, ob der Vorschlag in OpenProject übernommen wird.",
+        "steps": ["Ergänze interrupt mit dem Vorschlag.",
+                  "Kompiliere mit Checkpointer.", "Teste Ablehnen und Freigeben."],
+        "checks": ["Der Graph pausiert; erst die Freigabe erstellt das Arbeitspaket."],
+        "mode_note": "Schreibend erst im vorgesehenen Freigabe-Workflow",
     },
 }
 
@@ -259,8 +117,6 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
         )
         tools_ok = (
             isinstance(t1a, dict)
-            and bool(t1a.get("days_until_is_tool"))
-            and bool(t1a.get("days_until_has_description"))
             and bool(t1a.get("used_create_agent"))
         )
         return (
@@ -319,7 +175,7 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
                 isinstance(res, dict)
                 and isinstance(res.get("recommendation"), str)
                 and res.get("priority") in {"hoch", "mittel", "niedrig"}
-                and isinstance(res.get("needs_scope_change"), bool)
+                and isinstance(res.get("action_required"), bool)
             ):
                 return "Teilweise korrekt"
             seen_ids.append(source_id)
@@ -364,7 +220,7 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
             "Erfolgreich abgeschlossen"
             if isinstance(final, dict)
             and "valid" in final
-            and int(final.get("revisions", 0)) <= 4
+            and int(final.get("revisions", 0)) <= 2
             and routing.get("passed") is True
             and expected_edges <= actual_edges
             and has_conditional
@@ -427,157 +283,10 @@ def register_task_routes(
         values = pending.get("values")
         if not isinstance(values, dict):
             return None
-        plan = values.get("plan") if isinstance(values.get("plan"), dict) else None
-        if plan is None:
+        proposal = values.get("proposal")
+        if not isinstance(proposal, dict):
             return None
-
-        payloads = pending.get("interrupt_payloads") or []
-        question = "Planänderungen prüfen und Freigabe erteilen?"
-        if isinstance(payloads, list) and payloads:
-            first = payloads[0]
-            if isinstance(first, dict) and first.get("question"):
-                question = str(first["question"])
-            elif isinstance(first, str) and first.strip():
-                question = first.strip()
-
-        raw_context = values.get("context")
-        context_dict: dict[str, Any] = raw_context if isinstance(raw_context, dict) else {}
-        orig_wps = context_dict.get("work_packages") or []
-        by_op_id: dict[int, dict[str, Any]] = {}
-        by_ref_id: dict[str, dict[str, Any]] = {}
-        op_id_to_ref: dict[int, str] = {}
-        for wp in orig_wps:
-            if not isinstance(wp, dict):
-                continue
-            op_id = wp.get("id")
-            ref_id = wp.get("ref_id")
-            if isinstance(op_id, int):
-                by_op_id[op_id] = wp
-                if isinstance(ref_id, str) and ref_id:
-                    op_id_to_ref[op_id] = ref_id
-            if isinstance(ref_id, str) and ref_id:
-                by_ref_id[ref_id] = wp
-
-        raw_report = values.get("report")
-        report: dict[str, Any] = raw_report if isinstance(raw_report, dict) else {}
-        raw_schedule_map = report.get("calculated_schedule")
-        schedule_map: dict[str, Any] = (
-            raw_schedule_map if isinstance(raw_schedule_map, dict) else {}
-        )
-        action_labels = {
-            "create": "Neu erstellen",
-            "update": "Anpassen",
-            "cancel": "Abbrechen",
-            "keep": "Beibehalten",
-        }
-        counts = {"create": 0, "update": 0, "cancel": 0, "keep": 0}
-        changes: list[dict[str, Any]] = []
-        unchanged: list[dict[str, Any]] = []
-
-        for item in plan.get("work_packages") or []:
-            if not isinstance(item, dict):
-                continue
-            action = str(item.get("action") or "keep")
-            if action in counts:
-                counts[action] += 1
-            ref_id = str(item.get("ref_id") or "")
-            op_id = item.get("openproject_id")
-            orig = (
-                by_op_id.get(op_id)
-                if isinstance(op_id, int) and op_id in by_op_id
-                else by_ref_id.get(ref_id)
-            )
-            raw_schedule = schedule_map.get(ref_id)
-            schedule: dict[str, Any] = raw_schedule if isinstance(raw_schedule, dict) else {}
-            if action == "keep":
-                unchanged_status = (
-                    orig.get("status") if isinstance(orig, dict) else None
-                ) or "Unverändert"
-                unchanged.append(
-                    {
-                        "ref_id": ref_id,
-                        "openproject_id": op_id,
-                        "title": item.get("title"),
-                        "effort_days": item.get("effort_days"),
-                        "status": unchanged_status,
-                    }
-                )
-                continue
-
-            old_effort = None
-            if isinstance(orig, dict) and orig.get("estimated_hours") is not None:
-                old_effort = round(float(orig["estimated_hours"]) / 8.0, 2)
-            old_deps = []
-            if isinstance(orig, dict) and isinstance(orig.get("depends_on_ids"), list):
-                old_deps = [
-                    op_id_to_ref.get(dep_id, f"#{dep_id}")
-                    for dep_id in orig["depends_on_ids"]
-                    if isinstance(dep_id, int)
-                ]
-            old_status = orig.get("status") if isinstance(orig, dict) else None
-            if action == "cancel":
-                new_status: str | None = "Abgebrochen"
-            elif action == "create":
-                new_status = "Neu"
-            else:
-                new_status = old_status
-            changes.append(
-                {
-                    "ref_id": ref_id,
-                    "openproject_id": op_id,
-                    "title": item.get("title"),
-                    "action": action,
-                    "action_label": action_labels.get(action, action),
-                    "work_package_type": item.get("work_package_type") or "Task",
-                    "description": item.get("description") or "",
-                    "old_title": orig.get("title") if isinstance(orig, dict) else None,
-                    "old_effort_days": old_effort,
-                    "new_effort_days": item.get("effort_days"),
-                    "old_status": old_status,
-                    "new_status": new_status,
-                    "old_depends_on": old_deps,
-                    "new_depends_on": item.get("depends_on") or [],
-                    "old_start_date": orig.get("start_date") if isinstance(orig, dict) else None,
-                    "old_due_date": orig.get("due_date") if isinstance(orig, dict) else None,
-                    "new_start_date": schedule.get("start_date"),
-                    "new_due_date": schedule.get("due_date"),
-                }
-            )
-
-        raw_method = plan.get("selected_method")
-        if isinstance(raw_method, dict):
-            method_name = raw_method.get("method_name")
-            method_rationale = raw_method.get("rationale")
-            data_source = raw_method.get("data_source")
-        elif isinstance(raw_method, str):
-            method_name = raw_method
-            method_rationale = None
-            data_source = None
-        else:
-            method_name = None
-            method_rationale = None
-            data_source = None
-
-        return {
-            "question": question,
-            "method_name": method_name,
-            "method_rationale": method_rationale,
-            "data_source": data_source,
-            "adjusted_research_question": plan.get("adjusted_research_question"),
-            "plan_rationale": plan.get("rationale"),
-            "valid": bool(values.get("valid")),
-            "revisions": values.get("revisions", 0),
-            "history": values.get("history") or [],
-            "metrics": {
-                "total_effort_days": report.get("total_effort_days"),
-                "critical_path_days": report.get("critical_path_days"),
-                "buffer_days": report.get("buffer_days"),
-                "deadline_date": report.get("deadline_date"),
-            },
-            "counts": counts,
-            "changes": changes,
-            "unchanged": unchanged,
-        }
+        return {"proposal": proposal, "comment": values.get("comment", {})}
 
     async def page(
         request: Request,
@@ -858,7 +567,7 @@ def register_task_routes(
         if decision not in {"approve", "reject"}:
             return Response(status_code=400)
         key, _ = resolve_effective_api_key(session, settings)
-        required = ("read", "create", "edit") if decision == "approve" else ("read",)
+        required = ("read", "create") if decision == "approve" else ("read",)
         access = await asyncio.to_thread(
             checker,
             bootstrap.openproject.base_url,

@@ -33,7 +33,7 @@ def validate_openproject_base_url(value: str) -> str:
     return cleaned
 
 
-TASK_IDS: tuple[TaskId, ...] = ("1A", "1B", "2A", "2B", "2C")
+TASK_IDS: tuple[TaskId, ...] = ("1A", "1B", "2B", "2C")
 RunStatus = Literal[
     "locked",
     "ready",

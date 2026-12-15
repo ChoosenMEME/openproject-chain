@@ -1,42 +1,34 @@
-"""Aufgabe 2C: Menschliche Freigabe mit interrupt() und Checkpointer."""
+"""4 – Vor dem Erstellen eines Arbeitspakets eine Freigabe einholen."""
 
 from langgraph.graph import END
 from langgraph.types import interrupt
 
-from workshop import (
-    PlanState,
-    apply_plan_to_openproject,
-    build_planning_graph,
-    get_checkpointer,
-)
+from workshop import get_checkpointer
+from workshop.simple import State, apply, build_graph
 
 
-def approval_node(state: PlanState) -> dict:
-    # TODO: Pausiere mit decision = interrupt({"question": ..., "plan": state["plan"]})
-    #       und gib {"approved": bool(decision), "history": [...]} zurück.
-    return {"approved": False, "history": ["approval: offen"]}
+def approval(state: State) -> dict:
+    # TODO: Unterbrich den Graphen mit interrupt und zeige state["proposal"] an.
+    # Gib die Entscheidung als {"approved": ...} zurück.
+    return {"approved": False}
 
 
-def route_after_validate(state: PlanState) -> str:
+def after_validation(state: State) -> str:
     if state["valid"]:
         return "approval"
-    if state["revisions"] < 4:
-        return "revise"
-    return END
+    return "revise" if state["revisions"] < 2 else END
 
 
-def after_approval(state: PlanState) -> str:
-    if state.get("approved"):
-        return "apply"
-    return END
+def after_approval(state: State) -> str:
+    return "apply" if state["approved"] else END
 
 
-graph = build_planning_graph()
-graph.add_node("approval", approval_node)
-graph.add_node("apply", apply_plan_to_openproject)
-graph.add_conditional_edges("validate", route_after_validate, ["approval", "revise", END])
+graph = build_graph()
+graph.add_node("approval", approval)
+graph.add_node("apply", apply)
+graph.add_conditional_edges("validate", after_validation, ["approval", "revise", END])
 graph.add_conditional_edges("approval", after_approval, ["apply", END])
 graph.add_edge("apply", END)
 
-# TODO: Kompiliere den Graphen mit checkpointer=get_checkpointer().
+# TODO: Aktiviere einen Checkpointer, damit der Workflow fortgesetzt werden kann.
 app = graph.compile()

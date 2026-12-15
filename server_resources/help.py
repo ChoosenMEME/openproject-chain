@@ -1,299 +1,148 @@
-"""Instructor-hosted help. This directory is copied only into the server image."""
+"""Instructor-hosted hints and solutions."""
 
 HINTS = {
     "1A": (
-        "Die Funktion days_until rechnet bereits korrekt, ist für das Sprachmodell aber noch "
-        "unsichtbar. Erst mit @tool direkt über def days_until(...) und einem Docstring "
-        "(inkl. Datumsformat YYYY-MM-DD) wird sie zu einem LangChain-Tool.",
-        "create_agent erwartet model=get_llm(), eine gemeinsame Liste "
-        "tools=[*mcp_tools, days_until] sowie einen kurzen system_prompt. "
-        'Gestartet wird der Agent über agent.invoke({"messages": [("user", PROMPT)]}).',
-        """@tool
-def days_until(deadline_iso: str) -> int:
-    \"\"\"Berechnet die verbleibenden Tage bis zu einem Datum im Format YYYY-MM-DD.\"\"\"
-    return (date.fromisoformat(deadline_iso) - date.today()).days
-
-agent = create_agent(model=get_llm(), tools=[*mcp_tools, days_until], system_prompt=...)
-result = agent.invoke({"messages": [("user", PROMPT)]})""",
+        "Die Datei ist fertig. Klicke Ausführen.",
+        "Öffne die Tool-Ergebnisse.",
+        "Ändere optional den Prompt.",
     ),
     "1B": (
-        "Orientiere dich in Recommendation direkt an den beiden vorhandenen Feldern und ergänze "
-        "needs_scope_change: bool = Field(description=...). So weiß das Sprachmodell genau, "
-        "wann es True oder False liefern soll.",
-        'ChatPromptTemplate.from_messages([("system", "..."), '
-        '("human", "Arbeitspaket: {work_package}\\nKommentar: {comment_body}")]) '
-        "trennt System- und Nutzernachricht. Weise im System-Prompt darauf hin, dass "
-        "scherzhafte oder informelle Kommentare ohne fachlichen Handlungsbedarf mit "
-        'priority="niedrig" und needs_scope_change=False markiert werden. Die Pipeline '
-        "entsteht über chain = prompt | get_llm().with_structured_output(Recommendation).",
-        """class Recommendation(BaseModel):
-    # recommendation und priority sind bereits vorgegeben
-    needs_scope_change: bool = Field(description="Muss der Projektplan dafür geändert werden?")
-
-chain = prompt | get_llm().with_structured_output(Recommendation)
-result = chain.invoke({
-    "work_package": comment.work_package_title,
-    "comment_body": comment.body,
-})""",
-    ),
-    "2A": (
-        "Eine LangGraph-Node gibt immer nur die Felder als Dictionary zurück, die sie "
-        "aktualisiert (issues, valid und history). Da history den Reducer operator.add nutzt, "
-        'muss der Wert eine Liste sein (z. B. [f"validate: {len(issues)} Fehler gefunden"]).',
-        'Erstelle den Graphen mit graph = StateGraph(PlanState), registriere "generate" '
-        '(generate_plan) und "validate" (validate_node) per add_node(...), verbinde sie '
-        "linear mit add_edge(...) und rufe app = graph.compile() auf.",
-        """def validate_node(state: PlanState) -> dict:
-    issues = check_plan_rules(state["plan"])
-    return {
-        "issues": issues,
-        "valid": len(issues) == 0,
-        "history": [f"validate: {len(issues)} Fehler gefunden"],
-    }
-
-graph = StateGraph(PlanState)
-graph.add_node("generate", generate_plan)
-graph.add_node("validate", validate_node)
-# Kanten: START -> generate -> validate -> END
-app = graph.compile()""",
+        "Das Modell soll ein Recommendation-Objekt liefern.",
+        "Nutze with_structured_output(Recommendation).",
+        "chain = prompt | get_llm().with_structured_output(Recommendation)",
     ),
     "2B": (
-        "decide(state) entscheidet nach jeder Validierung über das nächste Ziel. "
-        'Prüfe zuerst die Abbruchbedingung (state["valid"] or state["revisions"] >= 4 -> END), '
-        'sonst leite nach "revise" weiter.',
-        'Registriere graph.add_node("revise", revise_plan), verbinde '
-        'graph.add_edge("revise", "validate") und ergänze '
-        'graph.add_conditional_edges("validate", decide, ["revise", END]).',
-        """def decide(state: PlanState) -> str:
-    if state["valid"] or state["revisions"] >= 4:
-        return END
-    return "revise"
-
-result = app.invoke(initial_state(), config={"recursion_limit": 12})""",
+        "Prüfe valid und revisions in decide.",
+        "Bei gültig oder zwei Revisionen: END, sonst revise.",
+        "Nutze graph.add_conditional_edges mit decide.",
     ),
     "2C": (
-        "interrupt(...) pausiert den Graphen genau an dieser Stelle und übergibt ein Dictionary "
-        "(z. B. Frage + Plan) an die Oberfläche. Erst wenn du im UI auf Freigeben oder Ablehnen "
-        "klickst, setzt LangGraph die Node mit dem Rückgabewert decision fort.",
-        'Speichere das Ergebnis von interrupt({"question": "Geprüften Plan in OpenProject '
-        'übernehmen?", "plan": state["plan"]}) in decision und gib '
-        '{"approved": bool(decision), "history": [...]} zurück. Damit LangGraph den Zustand '
-        "während der Pause speichern kann, braucht compile() "
-        "zwingend checkpointer=get_checkpointer().",
-        """def approval_node(state: PlanState) -> dict:
-    decision = interrupt({
-        "question": "Geprüften Plan in OpenProject übernehmen?",
-        "plan": state["plan"],
-    })
-    return {
-        "approved": bool(decision),
-        "history": [f"approval: {'freigegeben' if decision else 'abgelehnt'}"],
-    }
-
-app = graph.compile(checkpointer=get_checkpointer())""",
+        "interrupt erhält den Vorschlag und gibt die Entscheidung zurück.",
+        "Nutze decision is True als approved.",
+        "Kompiliere mit checkpointer=get_checkpointer().",
     ),
 }
 
 SOLUTIONS = {
-    "1A": """from datetime import date
+    "1A": """\"""1 – Den KI-Agenten beobachten. Diese Datei ist bereits lauffähig.\"""
+
 from langchain.agents import create_agent
-from langchain_core.tools import tool
+
 from workshop import emit_trace, get_llm, get_mcp_tools
 
-PROMPT = \"\"\"
-Analysiere den aktuellen Stand meiner Bachelorarbeit.
-Welche Aufgaben sind abgeschlossen, welche sind offen, welches Betreuerfeedback liegt vor
-und wie viele Tage bleiben noch bis zur nächsten Frist?
-\"\"\"
-
-
-@tool
-def days_until(deadline_iso: str) -> int:
-    \"\"\"Berechnet die verbleibenden Tage bis zu einem Datum im Format YYYY-MM-DD.\"\"\"
-    return (date.fromisoformat(deadline_iso) - date.today()).days
-
-
-mcp_tools = get_mcp_tools("work_packages", "comments")
-
+PROMPT = "Welche Arbeitspakete meiner Bachelorarbeit sind noch offen?"
 agent = create_agent(
     model=get_llm(),
-    tools=[*mcp_tools, days_until],
-    system_prompt=(
-        "Nutze ausschließlich Fakten aus den verfügbaren Tools. "
-        "Nenne bei jeder Aussage das zugehörige Arbeitspaket."
-    ),
+    tools=get_mcp_tools("work_packages", "comments"),
+    system_prompt="Nutze die Werkzeuge. Nenne nur belegbare Projektdaten.",
 )
-
 result = agent.invoke({"messages": [("user", PROMPT)]})
-
 emit_trace(result["messages"])
 """,
-    "1B": """from typing import Literal
-from langchain_core.prompts import ChatPromptTemplate
-from pydantic import BaseModel, Field
-from workshop import emit, get_llm, project
+    "1B": """\"""2 – Aus Betreuerfeedback strukturierte Empfehlungen erstellen.\"""
 
-comments = project.get_comments()
+from typing import Literal
+
+from langchain_core.prompts import ChatPromptTemplate
+from pydantic import BaseModel
+
+from workshop import emit, get_llm, project
 
 
 class Recommendation(BaseModel):
-    recommendation: str = Field(description="Konkrete nächste Aktion in einem Satz")
-    priority: Literal["hoch", "mittel", "niedrig"] = Field(
-        description="Dringlichkeit für die Abgabe"
-    )
-    needs_scope_change: bool = Field(description="Muss der Projektplan dafür geändert werden?")
+    recommendation: str
+    priority: Literal["hoch", "mittel", "niedrig"]
+    action_required: bool
 
 
 prompt = ChatPromptTemplate.from_messages(
     [
-        (
-            "system",
-            "Du bist Betreuungs-Assistent für eine Bachelorarbeit. "
-            "Prüfe zuerst, ob der Kommentar echtes fachliches Betreuerfeedback enthält. "
-            "Bei scherzhaften, fachfremden oder rein informellen Kommentaren ohne konkreten "
-            "Handlungsbedarf antworte mit recommendation='Kein fachlicher Handlungsbedarf "
-            "(scherzhafter/informeller Kommentar)', priority='niedrig' und "
-            "needs_scope_change=False. Extrahiere sonst eine präzise Handlungsempfehlung.",
-        ),
-        (
-            "human",
-            "Arbeitspaket: {work_package}\\nKommentar: {comment_body}",
-        ),
+        ("system", "Bewerte Feedback. Ohne konkreten Auftrag ist action_required=False."),
+        ("human", "Arbeitspaket: {work_package}\\nKommentar: {comment_body}"),
     ]
 )
 
+# TODO: Verbinde den Prompt mit einem Modell, das Recommendation zurückgibt.
 chain = prompt | get_llm().with_structured_output(Recommendation)
 
-for comment in comments:
-    result = chain.invoke(
-        {
-            "work_package": comment.work_package_title,
-            "comment_body": comment.body,
-        }
-    )
-    emit(result, source=comment)
+if chain is not None:
+    for comment in project.get_comments():
+        result = chain.invoke(
+            {"work_package": comment.work_package_title, "comment_body": comment.body}
+        )
+        emit(result, source=comment)
 """,
-    "2A": """import operator
-from typing import Annotated, TypedDict
+    "2B": """\"""3 – Einen Vorschlag prüfen und bei Bedarf überarbeiten.\"""
+
 from langgraph.graph import END, START, StateGraph
-from workshop import check_plan_rules, emit_graph, generate_plan, project
 
-
-class PlanState(TypedDict):
-    context: str
-    plan: dict | None
-    issues: list[str]
-    valid: bool
-    revisions: int
-    history: Annotated[list[str], operator.add]
-
-
-def validate_node(state: PlanState) -> dict:
-    issues = check_plan_rules(state["plan"])
-    return {
-        "issues": issues,
-        "valid": len(issues) == 0,
-        "history": [f"validate: {len(issues)} Fehler gefunden"],
-    }
-
-
-graph = StateGraph(PlanState)
-graph.add_node("generate", generate_plan)
-graph.add_node("validate", validate_node)
-graph.add_edge(START, "generate")
-graph.add_edge("generate", "validate")
-graph.add_edge("validate", END)
-
-app = graph.compile()
-
-initial_state: PlanState = {
-    "context": project.get_context(),
-    "plan": None,
-    "issues": [],
-    "valid": False,
-    "revisions": 0,
-    "history": [],
-}
-
-result = app.invoke(initial_state)
-emit_graph(app, result)
-""",
-    "2B": """from langgraph.graph import END, START, StateGraph
-from workshop import (
-    PlanState,
-    emit_graph,
-    generate_plan,
+from workshop.simple import (
+    State,
+    generate,
     initial_state,
-    revise_plan,
-    validate_node,
+    revise,
+    validate,
 )
-
-graph = StateGraph(PlanState)
-graph.add_node("generate", generate_plan)
-graph.add_node("validate", validate_node)
-graph.add_edge(START, "generate")
-graph.add_edge("generate", "validate")
+from workshop import emit_graph
 
 
-def decide(state: PlanState) -> str:
-    if state["valid"] or state["revisions"] >= 4:
+def decide(state: State) -> str:
+    # TODO: Beende bei gültigem Vorschlag oder nach zwei Korrekturen.
+    # Ansonsten soll die Node "revise" folgen.
+    if state["valid"] or state["revisions"] >= 2:
         return END
     return "revise"
 
 
-graph.add_node("revise", revise_plan)
+graph = StateGraph(State)
+graph.add_node("generate", generate)
+graph.add_node("validate", validate)
+graph.add_node("revise", revise)
+graph.add_edge(START, "generate")
+graph.add_edge("generate", "validate")
 graph.add_edge("revise", "validate")
+# TODO: Verbinde validate bedingt mit revise oder END.
 graph.add_conditional_edges("validate", decide, ["revise", END])
 
 app = graph.compile()
-result = app.invoke(initial_state(), config={"recursion_limit": 12})
-
+# Ein bewusst ungültiger Entwurf macht die Korrekturschleife beobachtbar.
+result = app.invoke(initial_state(test_invalid=True))
 emit_graph(app, result)
 """,
-    "2C": """from langgraph.graph import END
+    "2C": """\"""4 – Vor dem Erstellen eines Arbeitspakets eine Freigabe einholen.\"""
+
+from langgraph.graph import END
 from langgraph.types import interrupt
-from workshop import (
-    PlanState,
-    apply_plan_to_openproject,
-    build_planning_graph,
-    get_checkpointer,
-)
+
+from workshop import get_checkpointer
+from workshop.simple import State, apply, build_graph
 
 
-def approval_node(state: PlanState) -> dict:
-    decision = interrupt(
-        {
-            "question": "Geprüften Plan in OpenProject übernehmen?",
-            "plan": state["plan"],
-        }
-    )
-    return {
-        "approved": bool(decision),
-        "history": [f"approval: {'freigegeben' if decision else 'abgelehnt'}"],
-    }
+def approval(state: State) -> dict:
+    # TODO: Unterbrich den Graphen mit interrupt und zeige state["proposal"] an.
+    # Gib die Entscheidung als {"approved": ...} zurück.
+    decision = interrupt({"question": "Arbeitspaket erstellen?", "proposal": state["proposal"]})
+    return {"approved": decision is True}
 
 
-def route_after_validate(state: PlanState) -> str:
+def after_validation(state: State) -> str:
     if state["valid"]:
         return "approval"
-    if state["revisions"] < 4:
-        return "revise"
-    return END
+    return "revise" if state["revisions"] < 2 else END
 
 
-def after_approval(state: PlanState) -> str:
-    if state.get("approved"):
-        return "apply"
-    return END
+def after_approval(state: State) -> str:
+    return "apply" if state["approved"] else END
 
 
-graph = build_planning_graph()
-graph.add_node("approval", approval_node)
-graph.add_node("apply", apply_plan_to_openproject)
-graph.add_conditional_edges("validate", route_after_validate, ["approval", "revise", END])
+graph = build_graph()
+graph.add_node("approval", approval)
+graph.add_node("apply", apply)
+graph.add_conditional_edges("validate", after_validation, ["approval", "revise", END])
 graph.add_conditional_edges("approval", after_approval, ["apply", END])
 graph.add_edge("apply", END)
 
+# TODO: Aktiviere einen Checkpointer, damit der Workflow fortgesetzt werden kann.
 app = graph.compile(checkpointer=get_checkpointer())
 """,
 }

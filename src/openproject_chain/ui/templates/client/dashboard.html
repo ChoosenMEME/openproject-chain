@@ -60,24 +60,11 @@
 </div>
 {% endif %}
 
-<section class="ds-grid" aria-label="Szenario-Rahmendaten">
-  <article class="ds-card">
-    <small>Freigeschaltete Aufgaben</small>
-    <p class="ds-metric">{{ bootstrap.unlocked_tasks|length }} / 5</p>
-    <small>Freischaltung erfolgt live durch den Dozenten</small>
-  </article>
-  <article class="ds-card">
-    <small>Planungsbudget</small>
-    <p class="ds-metric">{{ bootstrap.scenario.remaining_workdays }} AT</p>
-    <small>Ab {{ bootstrap.scenario.current_date.isoformat() }} (8,0 h/AT)</small>
-  </article>
-  <article class="ds-card">
-    <small>Feste Abgabefrist</small>
-    <p class="ds-metric">{{ bootstrap.scenario.deadline_date.isoformat() }}</p>
-    <small>Max. {{ bootstrap.scenario.max_revisions }} Auto-Revisionen in 2B</small>
-  </article>
+<section class="ds-card ds-stack">
+  <h2>Dein Workshop: vom Agenten zum Arbeitspaket</h2>
+  <p>Du liest Projektdaten, wertest Feedback aus und baust einen kontrollierten Workflow.</p>
+  <p>{{ bootstrap.unlocked_tasks|length }} von {{ task_ids|length }} Aufgaben freigeschaltet.</p>
 </section>
-
 <section class="ds-card ds-stack">
   <div class="ds-card-head">
     <h2>Aufgabenübersicht</h2>

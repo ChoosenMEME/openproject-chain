@@ -24,11 +24,11 @@ def render_markdown(value: str) -> Markup:
 
 
 TASK_LABELS: dict[TaskId, str] = {
-    "1A": "1A · LangChain Agent & @tool",
-    "1B": "1B · Prompt-Pipeline & Pydantic",
+    "1A": "1 · Projekt verstehen",
+    "1B": "2 · Feedback auswerten",
     "2A": "2A · LangGraph State & Node",
-    "2B": "2B · LangGraph Zyklus & Limit",
-    "2C": "2C · Interrupt & Checkpointer",
+    "2B": "3 · Vorschlag prüfen",
+    "2C": "4 · Arbeitspaket erstellen",
 }
 
 TASK_PATHS: dict[TaskId, str] = {

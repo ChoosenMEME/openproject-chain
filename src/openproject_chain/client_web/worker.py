@@ -45,7 +45,7 @@ def _check_task1b(result: dict[str, Any]) -> dict[str, bool]:
             "mittel",
             "niedrig",
         }
-        scope_ok = hints.get("needs_scope_change") is bool
+        scope_ok = hints.get("action_required") is bool
         fields_valid = rec_ok and prio_ok and scope_ok
 
     used_prompt = isinstance(result.get("prompt"), ChatPromptTemplate)
@@ -124,7 +124,7 @@ def main() -> None:
 
             cases = [
                 decide({"valid": True, "revisions": 0}) == END,
-                decide({"valid": False, "revisions": 4}) == END,
+                decide({"valid": False, "revisions": 2}) == END,
                 decide({"valid": False, "revisions": 1}) == "revise",
             ]
             _event("routing_check", {"passed": all(cases), "cases": cases})
@@ -150,7 +150,7 @@ def main() -> None:
         config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 16}
         decision = os.environ.get("WORKSHOP_RESUME_DECISION")
         if decision is None:
-            from workshop import initial_state
+            from workshop.simple import initial_state
 
             output = app.invoke(initial_state(), config=config)
         else:

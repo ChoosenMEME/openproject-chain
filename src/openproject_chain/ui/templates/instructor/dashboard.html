@@ -95,7 +95,7 @@
   </article>
   <article class="ds-card">
     <small>Freigeschaltete Aufgaben</small>
-    <p class="ds-metric">{{ dashboard.unlocked_tasks|length }} / 5</p>
+    <p class="ds-metric">{{ dashboard.unlocked_tasks|length }} / 4</p>
     <small>Sofortiger SSE-Push an alle Clients</small>
   </article>
 </section>
@@ -256,16 +256,10 @@
         <input type="hidden" name="action" value="stage_1">
         <button type="submit" class="ds-btn ds-btn-primary">
           {{ icon("play") }}
-          <span>Seed Stage 1</span>
+          <span>Übungsprojekt vorbereiten</span>
         </button>
       </form>
-      <form method="post" action="/instructor/seed">
-        <input type="hidden" name="action" value="stage_2">
-        <button type="submit" class="ds-btn">
-          {{ icon("alert") }}
-          <span>Seed Stage 2</span>
-        </button>
-      </form>
+      
       <form method="post" action="/instructor/seed">
         <input type="hidden" name="action" value="reset">
         <button type="submit" class="ds-btn ds-btn-danger">
@@ -355,7 +349,7 @@
             {% set progress = learning_progress.get(p.participant_id, {}) %}
             {% set hint_count = (progress.get('1A', {}).get('hints', [])|length) + (progress.get('1B', {}).get('hints', [])|length) + (progress.get('2A', {}).get('hints', [])|length) + (progress.get('2B', {}).get('hints', [])|length) + (progress.get('2C', {}).get('hints', [])|length) %}
             {% set solution_count = (1 if progress.get('1A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('1B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2C', {}).get('solution_unlocked_at') else 0) %}
-            <strong class="opc-truncate">{{ hint_count }}/15 Tipps · {{ solution_count }}/5 Lös.</strong>
+            <strong class="opc-truncate">{{ hint_count }}/12 Tipps · {{ solution_count }}/4 Lös.</strong>
             <details><summary>Details</summary>
               {% for tid in task_ids %}
               {% set detail = progress.get(tid, {}) %}
@@ -376,13 +370,7 @@
                   <span>Session</span>
                 </button>
               </form>
-              <form method="post" action="/instructor/seed">
-                <input type="hidden" name="action" value="stage_2">
-                <input type="hidden" name="participant_id" value="{{ p.participant_id }}">
-                <button type="submit" class="ds-btn" title="Stage 2 für dieses Projekt ausführen">
-                  <span>Stage 2</span>
-                </button>
-              </form>
+              
               <button type="button" class="ds-btn ds-btn-danger" data-open-dialog="delete-participant-{{ p.participant_id }}">
                 {{ icon("trash") }}
                 <span>Löschen</span>
@@ -399,44 +387,7 @@
   {% endif %}
 </section>
 
-<section id="plenary-section" class="ds-card ds-stack">
-  <div class="ds-card-head">
-    <div>
-      <h2>Plenums-Vergleichsansicht (Aufgaben 2B / 2C)</h2>
-      <small>Aggregierte Forschungsmethoden, Aufwände und zeitliche Puffer aller Teilnehmer.</small>
-    </div>
-  </div>
-  {% if dashboard.participants %}
-  <div class="ds-table-wrap">
-    <table class="ds-table">
-      <thead>
-        <tr>
-          <th scope="col">Teilnehmer</th>
-          <th scope="col">Gewählte Forschungsmethode</th>
-          <th scope="col">Gesamtaufwand (AT)</th>
-          <th scope="col">Zeitlicher Puffer (AT)</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for p in dashboard.participants %}
-        <tr>
-          <td><strong>{{ p.display_name }}</strong></td>
-          <td>{{ p.selected_method or "Noch nicht gemeldet" }}</td>
-          <td style="font-variant-numeric: tabular-nums;">
-            {{ "%.1f"|format(p.total_effort_days) if p.total_effort_days is not none else "–" }}
-          </td>
-          <td style="font-variant-numeric: tabular-nums;">
-            {{ "%.1f"|format(p.buffer_days) if p.buffer_days is not none else "–" }}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="muted">Sobald Teilnehmer Aufgabe 2B oder 2C abschließen, erscheinen die Vergleichskennzahlen hier.</p>
-  {% endif %}
-</section>
+
 {% endblock %}
 
 {% block scripts %}

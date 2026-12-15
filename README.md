@@ -1,4 +1,9 @@
-# OpenProject-Chain – Teilnehmer-Client
+# OpenProject-Chain – vereinfachter Workshop
+
+**Experimenteller Branch:** Client und Server gemeinsam aus diesem Branch lokal bauen; nicht die
+Main-Images verwenden. Für einen Test separate Datenverzeichnisse und neue Kursprojekte verwenden.
+Bestehende Workspace-Dateien werden nicht überschrieben; Starter bei Bedarf gezielt zurücksetzen.
+Die alte Präsentation, Umfragen und legacy Planungstests sind noch nicht migriert.
 
 > **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers, die initiale Einrichtung von OpenProject 18 (inkl. Aktivierung des MCP-Servers) sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](docs/SERVER_SETUP.md) dokumentiert.
 
@@ -23,7 +28,7 @@
 #### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/ChoosenMEME/openproject-chain.git
+git clone --branch feature/simplified-workshop https://github.com/ChoosenMEME/openproject-chain.git
 cd openproject-chain
 
 Copy-Item .env.client.example .env.client
@@ -32,7 +37,7 @@ Copy-Item .env.client.example .env.client
 #### macOS / Linux
 
 ```bash
-git clone https://github.com/ChoosenMEME/openproject-chain.git
+git clone --branch feature/simplified-workshop https://github.com/ChoosenMEME/openproject-chain.git
 cd openproject-chain
 
 cp .env.client.example .env.client
@@ -51,7 +56,7 @@ LLM_MODEL=gpt-4o
 Starten Sie anschließend den Client-Container:
 
 ```bash
-docker compose -f compose.yml up -d
+docker compose -f docker/docker-compose.client.yml up -d --build
 ```
 
 Öffnen Sie im Browser **http://localhost:8080**. Persistente Daten liegen im Docker-Volume `client_data` unter `/app/data`. Der Ordner `./workspace` ist als Bind-Mount nach `/app/workspace` eingebunden; bearbeitete Python-Dateien bleiben auf dem Host erhalten. Das Client-Image schreibt als Benutzer mit UID/GID 1000. Auf Linux muss dieser Benutzer den Host-Ordner `workspace/` beschreiben können.
@@ -68,7 +73,7 @@ Die Image-Compose-Datei zieht bei jedem Start `ghcr.io/choosenmeme/openproject-c
 #### Windows (PowerShell)
 
 ```powershell
-git clone https://github.com/ChoosenMEME/openproject-chain.git
+git clone --branch feature/simplified-workshop https://github.com/ChoosenMEME/openproject-chain.git
 cd openproject-chain
 
 python -m venv .venv
@@ -81,7 +86,7 @@ Copy-Item .env.client.example .env.client
 #### macOS / Linux
 
 ```bash
-git clone https://github.com/ChoosenMEME/openproject-chain.git
+git clone --branch feature/simplified-workshop https://github.com/ChoosenMEME/openproject-chain.git
 cd openproject-chain
 
 python3 -m venv .venv
@@ -146,14 +151,13 @@ Nach dem Start unter `http://localhost:8080` stehen folgende Bereiche bereit:
 - **Workshop-Anmeldung (`/`)**: Beim ersten Start nur einen freien Benutzernamen festlegen. Das Profil erhält eine eindeutige ID und ein lokal gespeichertes Sitzungstoken. Ein fremder oder bereits vergebener Name öffnet kein bestehendes Profil. Es gibt weder Teilnehmerpasswort noch OAuth oder API-Key-Anmeldung. Ohne OpenProject-Key bleiben Kursinhalte und Umfragen nutzbar.
 - **Lokale Einstellungen (`/settings`)**: Persönlichen OpenProject-API-Key eingeben, ändern, entfernen oder prüfen. Die Prüfung ermittelt erreichbare, vom Kursserver freigegebene Projekte sowie Lese-, Erstell-, Bearbeitungs- und gegebenenfalls Löschrechte ohne Schreibzugriff. Genau ein geeignetes, freies Kursprojekt wird automatisch zugewiesen; bei mehreren kann eines ausgewählt werden. Eine bestehende abweichende Serverzuordnung bleibt bestehen. Der Kursserver erhält Identität, Kursprojektinformationen und Berechtigungsstatus, niemals den API-Key. Aufgaben mit OpenProject-Zugriff prüfen die erforderlichen Rechte vor dem Start erneut. Nach lokalem Abmelden oder Geräteverlust gibt der Instructor über „Session zurücksetzen“ einen einmaligen Code aus; unter `/recover` wird damit dasselbe Profil wiederhergestellt. Der Code ist nach Gebrauch ungültig.
 - **OpenProject öffnen**: Der Link steht in der Hauptnavigation und den lokalen Einstellungen auch ohne API-Key bereit. Sein Ziel kommt ausschließlich aus der gültigen HTTP(S)-Adresse in `GET /api/v1/client/bootstrap` und folgt Änderungen der Server-Konfiguration. Bei Projektzuweisung erscheint zusätzlich **Kursprojekt öffnen**. Beide Links öffnen einen neuen Tab ohne Zugangsdaten.
-- **Dynamische Aufgaben-Navigation & SSE**: Sobald der Dozent eine Aufgabenstufe (`1A`–`2C`) freischaltet, werden die gesperrten Menüpunkte und Dashboard-Buttons live per Server-Sent Events (SSE) aktualisiert. Ist der Workshop-Server vorübergehend nicht erreichbar, greift der Offline-Cache (`client_state_cache.json`).
+- **Dynamische Aufgaben-Navigation & SSE**: Sobald der Dozent eine Aufgabenstufe (vier Aufgaben) freischaltet, werden die gesperrten Menüpunkte und Dashboard-Buttons live per Server-Sent Events (SSE) aktualisiert. Ist der Workshop-Server vorübergehend nicht erreichbar, greift der Offline-Cache (`client_state_cache.json`).
 - **Dark-/Light-Mode**: Umschalter im Header (Standard: Light Mode, persistent in `localStorage`).
-- **Übersicht (`/dashboard`)**: Zeigt Ihr zugewiesenes OpenProject-Projekt, die Szenario-Rahmendaten (aktuelles Datum, Planungsbudget, feste Abgabefrist) und den Freischaltungsstatus aller fünf Aufgaben.
-- **Aufgabe 1A (`/tasks/1a`)**: Ergänze ein eigenes LangChain-Tool und erstelle einen Agenten mit OpenProject-MCP-Tools.
-- **Aufgabe 1B (`/tasks/1b`)**: Baue eine Prompt-Pipeline mit strukturierten Pydantic-Ausgaben für Projektkommentare.
-- **Aufgabe 2A (`/tasks/2a`)**: Definiere einen LangGraph-State mit Reducer, eine Validierungs-Node und einen linearen Graphen.
-- **Aufgabe 2B (`/tasks/2b`)**: Ergänze einen bedingten LangGraph-Zyklus für höchstens vier Planrevisionen.
-- **Aufgabe 2C (`/tasks/2c`)**: Ergänze `interrupt()` und einen Checkpointer. Bestätige angezeigte Änderungen ausdrücklich in der Oberfläche, bevor OpenProject beschrieben wird.
+- **Übersicht (`/dashboard`)**: Zeigt Ihr zugewiesenes OpenProject-Projekt, die den Freischaltungsstatus aller vier Aufgaben.
+- **Aufgabe 1 (1A):** Agent ausführen und Tool-Aufrufe beobachten.
+- **Aufgabe 2 (1B):** Feedback mit Structured Output auswerten.
+- **Aufgabe 3 (2B):** Vorschlag prüfen und höchstens zweimal korrigieren.
+- **Aufgabe 4 (2C):** Menschliche Freigabe, dann ein Arbeitspaket erstellen.
 - **Umfragen (`/polls`)**: Live-Umfragen des Dozenten (Einfachauswahl, Mehrfachauswahl, Skala, Freitext). Ein Zähler-Badge in der Seitenleiste zeigt, wie viele **offene, noch unbeantwortete** Fragen anstehen. Neue Fragen, Schließungen und – sofern freigegeben – Ergebnisse erscheinen live per SSE/HTMX ohne Seitenreload. Solange eine Frage offen ist, können Sie Ihre Antwort beliebig oft ändern (pro Frage zählt nur die letzte Antwort); danach ist sie gesperrt. Bei anonymen Umfragen sieht niemand Ihren Namen. Ein gerade ausgefülltes Formular wird bei Listenänderungen nicht überschrieben. Umfragen benötigen eine Verbindung zum Workshop-Server (kein Offline-Cache). Tastatur: Alle Optionen sind per Tab/Pfeiltasten/Leertaste bedienbar.
 
 ---

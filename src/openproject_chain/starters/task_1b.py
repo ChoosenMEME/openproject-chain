@@ -1,34 +1,32 @@
-"""Aufgabe 1B: Betreuerkommentare mit ChatPromptTemplate und Pydantic auswerten."""
+"""2 – Aus Betreuerfeedback strukturierte Empfehlungen erstellen."""
 
 from typing import Literal
 
 from langchain_core.prompts import ChatPromptTemplate
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from workshop import emit, get_llm, project
 
-comments = project.get_comments()
-
 
 class Recommendation(BaseModel):
-    recommendation: str = Field(description="Konkrete nächste Aktion in einem Satz")
-    priority: Literal["hoch", "mittel", "niedrig"] = Field(
-        description="Dringlichkeit für die Abgabe"
-    )
-    # TODO: Ergänze needs_scope_change: bool = Field(description=...)
+    recommendation: str
+    priority: Literal["hoch", "mittel", "niedrig"]
+    action_required: bool
 
 
-# TODO: Erstelle prompt = ChatPromptTemplate.from_messages([...]) mit System- und Human-Nachricht.
-#       Hinweis: Prüfe im System-Prompt auch, ob ein Kommentar echtes fachliches Feedback ist
-#       (bei scherzhaften oder informellen Kommentaren: priority="niedrig",
-#       needs_scope_change=False).
-prompt = None
+prompt = ChatPromptTemplate.from_messages(
+    [
+        ("system", "Bewerte Feedback. Ohne konkreten Auftrag ist action_required=False."),
+        ("human", "Arbeitspaket: {work_package}\nKommentar: {comment_body}"),
+    ]
+)
 
-# TODO: Verbinde prompt | get_llm().with_structured_output(Recommendation).
+# TODO: Verbinde den Prompt mit einem Modell, das Recommendation zurückgibt.
 chain = None
 
-for comment in comments:
-    # TODO: Rufe chain.invoke(...) mit work_package und comment_body auf.
-    result = None
-    if result is not None:
+if chain is not None:
+    for comment in project.get_comments():
+        result = chain.invoke(
+            {"work_package": comment.work_package_title, "comment_body": comment.body}
+        )
         emit(result, source=comment)
