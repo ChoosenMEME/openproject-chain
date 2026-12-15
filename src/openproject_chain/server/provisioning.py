@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -138,9 +139,9 @@ async def execute_reset_request(
         )
     )
     try:
-        prov.seed_project(resetting.project_id, "stage_1")
+        await asyncio.to_thread(prov.seed_project, resetting.project_id, "stage_1")
         if {"2A", "2B", "2C"} & set(db.get_unlocked_tasks()):
-            prov.seed_project(resetting.project_id, "stage_2")
+            await asyncio.to_thread(prov.seed_project, resetting.project_id, "stage_2")
     except Exception as exc:
         failed = db.update_reset_request_status(request_id, "failed", error_message=str(exc))
         assert failed is not None

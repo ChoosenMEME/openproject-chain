@@ -317,6 +317,71 @@ def test_login_rate_limiter_enforced(tmp_path: Path) -> None:
     assert client.post("/api/v1/client/login", json={"display_name": "U2"}).status_code == 200
     assert client.post("/api/v1/client/login", json={"display_name": "U3"}).status_code == 429
 
+    # Reverse-proxy IP header separates clients; instructor login is also rate-limited
+    assert (
+        client.post(
+            "/api/v1/client/login",
+            json={"display_name": "U4"},
+            headers={"X-Forwarded-For": "203.0.113.10"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/v1/instructor/login",
+            json={"username": "instructor", "password": "wrong"},
+            headers={"X-Forwarded-For": "203.0.113.20"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/instructor/login",
+            json={"username": "instructor", "password": "wrong"},
+            headers={"X-Forwarded-For": "203.0.113.20"},
+        ).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/v1/instructor/login",
+            json={"username": "instructor", "password": "wrong"},
+            headers={"X-Forwarded-For": "203.0.113.20"},
+        ).status_code
+        == 429
+    )
+
+
+def test_instructor_login_sets_secure_cookie_on_https_and_seed_skips_unassigned(
+    tmp_path: Path,
+) -> None:
+    client, db, prov = _make_test_client(tmp_path)
+    login_resp = client.post(
+        "/api/v1/instructor/login",
+        json={"username": "instructor", "password": "super-secret-pw"},
+        headers={"X-Forwarded-Proto": "https"},
+    )
+    assert login_resp.status_code == 200
+    assert "secure" in login_resp.headers.get("set-cookie", "").lower()
+
+    # Re-login over plain http TestClient so cookie is sent on subsequent http requests
+    assert (
+        client.post(
+            "/api/v1/instructor/login",
+            json={"username": "instructor", "password": "super-secret-pw"},
+        ).status_code
+        == 200
+    )
+
+    # Unassigned participant (project_id=0) must be skipped by bulk seeding
+    client.post("/api/v1/client/login", json={"display_name": "NoProject"})
+    assigned = client.post("/api/v1/client/login", json={"display_name": "WithProject"}).json()
+    db.update_participant(assigned["participant_id"], project_id=77)
+    seed_resp = client.post("/api/v1/instructor/seed", json={"action": "stage_1"})
+    assert seed_resp.status_code == 200
+    assert seed_resp.json()["count"] == 1
+    assert prov.seed_calls == [(77, "stage_1")]
+
 
 def test_openproject_identity_is_bound_to_session_and_can_be_replaced(tmp_path: Path) -> None:
     client, db, _ = _make_test_client(tmp_path)

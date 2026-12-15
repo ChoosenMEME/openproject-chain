@@ -81,6 +81,13 @@ async def apply_approved_plan(
             if (marker := extract_marker(wp.description)) is not None
         }
         counts = {"created": 0, "updated": 0, "canceled": 0, "skipped": 0}
+        ref_to_op_id: dict[str, int] = {
+            wp.ref_id: wp.id for wp in fresh.work_packages if wp.ref_id is not None
+        }
+        for mut in guard.list_mutations(thread_id):
+            if mut.action == "create" and mut.openproject_id is not None:
+                ref_to_op_id.setdefault(mut.ref_id, mut.openproject_id)
+
         for item in plan.work_packages:
             if item.action == "keep":
                 continue
@@ -105,7 +112,9 @@ async def apply_approved_plan(
                     start_date=schedule.start_date if schedule else None,
                     due_date=schedule.due_date if schedule else None,
                 )
-                op_id = created.get("id")
+                op_id = created.get("id") if isinstance(created, dict) else None
+                if isinstance(op_id, int):
+                    ref_to_op_id[item.ref_id] = op_id
                 guard.record_mutation(
                     thread_id,
                     plan_hash,
@@ -117,6 +126,7 @@ async def apply_approved_plan(
                 counts["created"] += 1
             elif item.action == "update":
                 assert item.openproject_id is not None
+                ref_to_op_id[item.ref_id] = item.openproject_id
                 await mcp.update_work_package(
                     item.openproject_id,
                     project_id=project_id,
@@ -149,4 +159,77 @@ async def apply_approved_plan(
                     idempotency_key=key,
                 )
                 counts["canceled"] += 1
+
+        for item in plan.work_packages:
+            if item.action not in {"create", "update"}:
+                continue
+            from_id = ref_to_op_id.get(item.ref_id)
+            if from_id is None:
+                continue
+            desired_preds = {
+                ref_to_op_id[dep]
+                for dep in item.depends_on
+                if dep in ref_to_op_id and ref_to_op_id[dep] != from_id
+            }
+            existing_preds = set(known[from_id].depends_on_ids) if from_id in known else set()
+            if hasattr(mcp, "create_work_package_relation"):
+                for to_id in sorted(desired_preds - existing_preds):
+                    rel_key = build_idempotency_key(
+                        thread_id, plan_hash, "create_relation", f"{item.ref_id}->{to_id}"
+                    )
+                    if guard.is_mutation_applied(rel_key):
+                        continue
+                    await mcp.create_work_package_relation(
+                        from_id, to_id, relation_type="follows", project_id=project_id
+                    )
+                    guard.record_mutation(
+                        thread_id,
+                        plan_hash,
+                        "create_relation",
+                        f"{item.ref_id}->{to_id}",
+                        openproject_id=from_id,
+                        idempotency_key=rel_key,
+                    )
+            removed_preds = existing_preds - desired_preds
+            if (
+                removed_preds
+                and hasattr(mcp, "list_work_package_relations")
+                and hasattr(mcp, "delete_work_package_relation")
+            ):
+                rels = await mcp.list_work_package_relations(from_id)
+                for rel in rels:
+                    if str(rel.get("type") or "").strip().lower() != "follows":
+                        continue
+                    rel_links = rel.get("_links")
+                    to_href = (
+                        rel_links.get("to", {}).get("href")
+                        if isinstance(rel_links, dict) and isinstance(rel_links.get("to"), dict)
+                        else None
+                    )
+                    tail = (
+                        str(to_href).rstrip("/").rsplit("/", 1)[-1]
+                        if isinstance(to_href, str)
+                        else ""
+                    )
+                    to_id_val = rel.get("to_id") or (int(tail) if tail.isdigit() else None)
+                    rel_id = rel.get("id")
+                    if (
+                        isinstance(to_id_val, int)
+                        and to_id_val in removed_preds
+                        and isinstance(rel_id, int)
+                    ):
+                        del_key = build_idempotency_key(
+                            thread_id, plan_hash, "delete_relation", f"{item.ref_id}->{to_id_val}"
+                        )
+                        if guard.is_mutation_applied(del_key):
+                            continue
+                        await mcp.delete_work_package_relation(rel_id, project_id=project_id)
+                        guard.record_mutation(
+                            thread_id,
+                            plan_hash,
+                            "delete_relation",
+                            f"{item.ref_id}->{to_id_val}",
+                            openproject_id=from_id,
+                            idempotency_key=del_key,
+                        )
         return counts

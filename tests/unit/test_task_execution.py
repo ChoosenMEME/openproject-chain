@@ -400,3 +400,24 @@ def test_generate_plan_uses_single_llm_call_and_respects_timeout_default(
     assert "openproject_id=1" in summary
     assert "depends_on=[]" in summary
     assert "40.0h" not in summary
+
+
+def test_mark_stale_due_to_reset_persists_across_latest_calls(tmp_path: Path) -> None:
+    settings = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspace",
+    )
+    workspace = ParticipantWorkspace(settings.workspace_dir)
+    workspace.initialize()
+    executor = TaskExecutor(settings, workspace)
+    code_hash = workspace.read("2C")[1]
+    executor.save(TaskExecution(task_id="2C", code_hash=code_hash, status="completed"))
+    assert executor.latest("2C") is not None
+    assert executor.latest("2C").stale is False  # type: ignore[union-attr]
+
+    executor.mark_stale_due_to_reset("2C")
+    assert executor.latest("2C").stale is True  # type: ignore[union-attr]
+
+    fresh_executor = TaskExecutor(settings, workspace)
+    assert fresh_executor.latest("2C").stale is True  # type: ignore[union-attr]

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
+from urllib.parse import quote_plus
 
 from fastapi import FastAPI, Form, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -29,9 +31,12 @@ from openproject_chain.server.provisioning import (
 )
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
+    RateLimiter,
     create_instructor_session_token,
     generate_session_token,
     hash_token,
+    is_https_request,
+    resolve_client_ip,
     verify_instructor_session_token,
     verify_password,
 )
@@ -149,6 +154,23 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
     ) -> Response:
         cfg: ServerSettings = fastapi_app.state.settings
         cleaned_user = username.strip()
+        limiter: RateLimiter | None = getattr(fastapi_app.state, "rate_limiter", None)
+        if limiter is not None:
+            client_ip = resolve_client_ip(
+                request.headers.get("x-forwarded-for"),
+                request.headers.get("x-real-ip"),
+                request.client.host if request.client else None,
+            )
+            if not limiter.check_and_record(f"instructor_login:{client_ip}"):
+                return templates.TemplateResponse(
+                    request,
+                    "instructor/login.html",
+                    {
+                        "error": "Zu viele Anmeldeversuche. Bitte kurz warten.",
+                        "username": cleaned_user,
+                    },
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
         if cleaned_user != cfg.instructor_username or not verify_password(
             password, cfg.instructor_password_hash
         ):
@@ -168,6 +190,7 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             value=token,
             httponly=True,
             samesite="lax",
+            secure=is_https_request(request.url.scheme, request.headers.get("x-forwarded-proto")),
             max_age=43_200,
         )
         return redirect
@@ -208,7 +231,9 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
         target_state = unlocked.strip().lower() == "true"
         unlocked_tasks = db.set_task_unlocked(typed_task_id, target_state)
         stage_2_summary = (
-            seed_stage_2_for_all_participants(db, fastapi_app.state.provisioner)
+            await asyncio.to_thread(
+                seed_stage_2_for_all_participants, db, fastapi_app.state.provisioner
+            )
             if typed_task_id == "2A" and target_state
             else None
         )
@@ -232,7 +257,7 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
                 f"{stage_2_summary['failed']} fehlgeschlagen."
             )
         return RedirectResponse(
-            url=f"/instructor?flash={msg.replace(' ', '+')}",
+            url=f"/instructor?flash={quote_plus(msg)}",
             status_code=status.HTTP_303_SEE_OTHER,
         )
 
@@ -393,9 +418,20 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             if participant_id is not None
             else participants
         )
+        if participant_id is not None and any(t.project_id <= 0 for t in targets):
+            return _render_dashboard(
+                request,
+                username,
+                flash_message="Teilnehmer hat noch kein zugewiesenes OpenProject-Projekt.",
+                flash_variant="danger",
+            )
         results: list[Any] = []
+        seen_projects: set[int] = set()
         try:
             for target in targets:
+                if target.project_id <= 0 or target.project_id in seen_projects:
+                    continue
+                seen_projects.add(target.project_id)
                 results.append(prov.seed_project(target.project_id, action))
             msg = f"Szenario-Aktion '{action}' für {len(results)} Projekt(e) abgeschlossen."
             return _render_dashboard(request, username, flash_message=msg)

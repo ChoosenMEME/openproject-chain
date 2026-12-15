@@ -280,7 +280,7 @@ def _planning_rules_instruction() -> str:
         "Forschungsfrage an.\n"
         f"WICHTIG: Alle effort_days-Werte sind in Arbeitstagen (AT, 1 AT = {hours_per_day} "
         "Stunden) anzugeben – niemals in Stunden!\n"
-        "Halte zwingend alle 8 Planungsregeln ein:\n"
+        "Halte zwingend alle 11 Planungsregeln ein:\n"
         "1. Alle geschlossenen Arbeitspakete: action='keep' und exakt derselbe title.\n"
         "2. Alle ref_id in depends_on müssen existieren und dürfen NICHT action='cancel' haben.\n"
         "3. Keine Zyklen in depends_on.\n"

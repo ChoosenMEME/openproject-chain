@@ -249,6 +249,15 @@ def test_rule_1_closed_wp_modified() -> None:
     assert report.is_valid is False
     assert any(i.code == "CLOSED_WP_MODIFIED" for i in report.issues)
 
+    # Omitting a closed work package completely must also trigger CLOSED_WP_MODIFIED
+    plan_missing_closed = _valid_plan()
+    plan_missing_closed.work_packages = [
+        wp for wp in plan_missing_closed.work_packages if wp.ref_id != "WP-01"
+    ]
+    report_missing = validate_project_plan(plan_missing_closed, _scenario_context())
+    assert report_missing.is_valid is False
+    assert any(i.code == "CLOSED_WP_MODIFIED" for i in report_missing.issues)
+
 
 def test_rule_2_invalid_dependency_ref_on_canceled_or_unknown() -> None:
     plan = _valid_plan()

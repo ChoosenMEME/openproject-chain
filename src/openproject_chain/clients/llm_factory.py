@@ -20,7 +20,7 @@ def _require_llm_api_key(settings: ClientSettings) -> str:
 
 
 def create_openai_client(settings: ClientSettings) -> OpenAI:
-    """Create a raw OpenAI SDK client for Task 1A (without LangChain)."""
+    """Create a raw OpenAI SDK client (without LangChain)."""
     api_key = _require_llm_api_key(settings)
     return OpenAI(
         api_key=api_key,

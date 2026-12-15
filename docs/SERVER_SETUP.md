@@ -187,7 +187,7 @@ Beim Anlegen und Bearbeiten von Teilnehmern lädt die Oberfläche alle mit dem s
 - **Aufgaben-Freischaltung (`1A`–`2C`):** Jede Stufe einzeln freischalten oder sperren – alle verbundenen Clients erhalten die Änderung sofort per SSE.
 - **OpenProject-Szenario-Steuerung:** **Seed Stage 1**, **Seed Stage 2** (Eskalationskommentar auf `WP-06`) und **Reset** für alle Projekte oder einzelne Teilnehmer.
 - **Live-Fortschrittsmatrix:** Echtzeit-Übersicht aller Teilnehmer, deren Session-Status (`Aktiv` / `Offen`) und des Status jeder Aufgabenstufe (`Gesperrt`, `Bereit`, `Läuft`, `Validierungsfehler`, `Wartet auf HITL`, `Abgeschlossen`, `Abgebrochen`).
-- **Lernfortschritt und Hilfenutzung:** In der Teilnehmer-Matrix sind Tipp- und Lösungszähler sowie Details je Aufgabe sichtbar. Die Seite erhält Fortschrittsmeldungen über `/api/v1/instructor/events` und aktualisiert sich automatisch. Aufgabe 1A hat keine Tipps und keine Musterlösung.
+- **Lernfortschritt und Hilfenutzung:** In der Teilnehmer-Matrix sind Tipp- und Lösungszähler sowie Details je Aufgabe sichtbar. Die Seite erhält Fortschrittsmeldungen über `/api/v1/instructor/events` und aktualisiert sich automatisch. Alle fünf Aufgaben (`1A`–`2C`) besitzen vier gestufte Tipps (Stufen 1–3 sowie Tipp 4 als Musterlösung).
 
 Die Programmieraufgaben werden ausschließlich im lokalen Teilnehmer-Client aus `workspace/` ausgeführt. Der Workshop-Server führt keinen Teilnehmercode aus. Er liefert die drei Tipps und die Musterlösung pro freigeschalteter Aufgabe erst nach authentifizierter Freischaltung aus `server_resources/help.py`. Diese Datei wird nur in das Server-Image kopiert. Die Freischaltung ist idempotent und bleibt nach Gerätewechsel erhalten.
 

@@ -88,6 +88,33 @@ def verify_instructor_session_token(
     return str(username) if isinstance(username, str) and username else None
 
 
+def resolve_client_ip(
+    x_forwarded_for: str | None,
+    x_real_ip: str | None,
+    direct_host: str | None,
+) -> str:
+    """Determine the client IP behind an optional reverse proxy."""
+    if x_forwarded_for:
+        first = x_forwarded_for.split(",", 1)[0].strip()
+        if first:
+            return first
+    if x_real_ip and x_real_ip.strip():
+        return x_real_ip.strip()
+    if direct_host and direct_host.strip():
+        return direct_host.strip()
+    return "unknown"
+
+
+def is_https_request(scheme: str, x_forwarded_proto: str | None) -> bool:
+    """Return True if the request arrived over HTTPS (directly or via proxy)."""
+    if scheme.strip().lower() == "https":
+        return True
+    if x_forwarded_proto:
+        first = x_forwarded_proto.split(",", 1)[0].strip().lower()
+        return first == "https"
+    return False
+
+
 class RateLimiter:
     """Simple in-memory sliding-window rate limiter keyed by IP + endpoint bucket."""
 
@@ -110,4 +137,8 @@ class RateLimiter:
         if len(bucket) >= self.max_requests:
             return False
         bucket.append(current)
+        if len(self._hits) > 1000:
+            stale_keys = [k for k, q in self._hits.items() if not q or q[-1] <= cutoff]
+            for stale_key in stale_keys:
+                del self._hits[stale_key]
         return True

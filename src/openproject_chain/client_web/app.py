@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import suppress
@@ -96,38 +97,6 @@ def create_client_app(
             course_projects=bootstrap.openproject.course_projects,
             required_permissions=required_permissions,
         )
-
-    async def _check_access_for_run(
-        session: LocalClientSession,
-        bootstrap: ClientBootstrapResponse,
-        *,
-        required_permissions: tuple[str, ...] = ("read",),
-    ) -> tuple[str, OpenProjectAccessStatus]:
-        effective_key, _source = resolve_effective_api_key(session, cfg)
-        if not effective_key:
-            status_obj = OpenProjectAccessStatus(
-                ok=False,
-                message="Kein persönlicher OpenProject-API-Key hinterlegt.",
-                hint="Bitte unter 'Lokale Einstellungen' Ihren persönlichen API-Key eingeben.",
-            )
-            fastapi_app.state.latest_access_status = status_obj
-            return "", status_obj
-        if bootstrap.openproject.project_id <= 0:
-            status_obj = OpenProjectAccessStatus(
-                ok=False,
-                message="Noch kein Kursprojekt zugewiesen.",
-                hint="Bitte den Dozenten um eine Projektzuweisung bitten.",
-            )
-            fastapi_app.state.latest_access_status = status_obj
-            return effective_key, status_obj
-        status_obj = _verify_access(
-            bootstrap, effective_key, required_permissions=required_permissions
-        )
-        fastapi_app.state.latest_access_status = status_obj
-        sync_error = await _sync_openproject_identity(session, status_obj)
-        if sync_error:
-            status_obj.hint = f"{status_obj.hint} {sync_error}".strip()
-        return effective_key, status_obj
 
     async def _sync_openproject_identity(
         session: LocalClientSession,
@@ -320,7 +289,7 @@ def create_client_app(
                 ),
             )
 
-        access_status = _verify_access(bootstrap, effective_key)
+        access_status = await asyncio.to_thread(_verify_access, bootstrap, effective_key)
         fastapi_app.state.latest_access_status = access_status
         sync_error = await _sync_openproject_identity(updated_session, access_status)
         if sync_error:
@@ -373,7 +342,7 @@ def create_client_app(
         if session is None or bootstrap is None:
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         effective_key, _source = resolve_effective_api_key(session, cfg)
-        access_status = _verify_access(bootstrap, effective_key)
+        access_status = await asyncio.to_thread(_verify_access, bootstrap, effective_key)
         fastapi_app.state.latest_access_status = access_status
         sync_error = await _sync_openproject_identity(session, access_status)
         if not sync_error and access_status.selected_project_id is not None:
@@ -416,7 +385,7 @@ def create_client_app(
         if session is None or bootstrap is None:
             return RedirectResponse(url="/", status_code=status.HTTP_303_SEE_OTHER)
         effective_key, _ = resolve_effective_api_key(session, cfg)
-        access_status = _verify_access(bootstrap, effective_key)
+        access_status = await asyncio.to_thread(_verify_access, bootstrap, effective_key)
         fastapi_app.state.latest_access_status = access_status
         candidate = next(
             (p for p in access_status.projects if p.project_id == project_id and p.eligible),
@@ -519,16 +488,21 @@ def create_client_app(
                                             json.dumps(pending_data, ensure_ascii=False),
                                             encoding="utf-8",
                                         )
-                                    latest_2c = cfg.data_dir / "task_2c_latest.json"
-                                    if latest_2c.is_file():
-                                        latest_data = json.loads(
-                                            latest_2c.read_text(encoding="utf-8")
-                                        )
-                                        latest_data["stale"] = True
-                                        latest_2c.write_text(
-                                            json.dumps(latest_data, ensure_ascii=False),
-                                            encoding="utf-8",
-                                        )
+                                    executor = getattr(fastapi_app.state, "task_executor", None)
+                                    if executor is not None:
+                                        executor.mark_stale_due_to_reset("2C")
+                                    else:
+                                        latest_2c = cfg.data_dir / "task_2c_latest.json"
+                                        if latest_2c.is_file():
+                                            latest_data = json.loads(
+                                                latest_2c.read_text(encoding="utf-8")
+                                            )
+                                            latest_data["reset_stale"] = True
+                                            latest_data["stale"] = True
+                                            latest_2c.write_text(
+                                                json.dumps(latest_data, ensure_ascii=False),
+                                                encoding="utf-8",
+                                            )
                             yield {"event": event_name, "data": data_str}
             except httpx.HTTPError:
                 return

@@ -25,9 +25,10 @@ def test_task_help_is_sequential_idempotent_and_server_owned(tmp_path: Path) -> 
             "unlocked_count": 0,
         }
 
-    # Sequential enforcement: cannot skip to hint 2 or hint 4
+    # Sequential enforcement: cannot skip to hint 2, hint 4, or /solution
     assert client.post("/api/v1/client/tasks/1A/hints/2", headers=auth).status_code == 409
     assert client.post("/api/v1/client/tasks/1A/hints/4", headers=auth).status_code == 409
+    assert client.post("/api/v1/client/tasks/1A/solution", headers=auth).status_code == 409
 
     # Unlock hints 1, 2, 3, then 4 (Musterlösung) for 1A and 1B
     for tid, expected_snippet in (("1A", "create_agent"), ("1B", "with_structured_output")):

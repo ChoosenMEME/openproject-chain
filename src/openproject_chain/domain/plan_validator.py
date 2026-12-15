@@ -65,12 +65,8 @@ class PlanValidator:
             wp.ref_id: wp for wp in context.work_packages if wp.is_closed and wp.ref_id is not None
         }
         context_by_id = {wp.id: wp for wp in context.work_packages}
-        context_by_ref = {
-            wp.ref_id: wp for wp in context.work_packages if wp.ref_id is not None
-        }
-        ref_by_id = {
-            wp.id: wp.ref_id for wp in context.work_packages if wp.ref_id is not None
-        }
+        context_by_ref = {wp.ref_id: wp for wp in context.work_packages if wp.ref_id is not None}
+        ref_by_id = {wp.id: wp.ref_id for wp in context.work_packages if wp.ref_id is not None}
         context_has_relations = any(wp.depends_on_ids for wp in context.work_packages)
 
         seen_op_ids: dict[int, str] = {}
@@ -153,9 +149,7 @@ class PlanValidator:
 
             if wp.action == "keep" and context_has_relations:
                 keep_ctx = context_by_ref.get(wp.ref_id) or (
-                    context_by_id.get(wp.openproject_id)
-                    if wp.openproject_id is not None
-                    else None
+                    context_by_id.get(wp.openproject_id) if wp.openproject_id is not None else None
                 )
                 if keep_ctx is not None:
                     expected_deps = {
@@ -197,9 +191,11 @@ class PlanValidator:
 
         # Rule 1: CLOSED_WP_MODIFIED
         active_open_wps: list[PlannedWorkPackage] = []
+        matched_closed_ids: set[int] = set()
         for wp in plan.work_packages:
             closed_ctx = _match_closed_context_wp(wp, closed_by_id, closed_by_ref)
             if closed_ctx is not None:
+                matched_closed_ids.add(closed_ctx.id)
                 if wp.action != "keep" or wp.title.strip() != closed_ctx.title.strip():
                     issues.append(
                         ValidationIssue(
@@ -213,6 +209,20 @@ class PlanValidator:
                     )
             elif wp.action != "cancel":
                 active_open_wps.append(wp)
+
+        for closed_wp in closed_by_id.values():
+            if closed_wp.id not in matched_closed_ids:
+                ref = closed_wp.ref_id or f"WP-{closed_wp.id}"
+                issues.append(
+                    ValidationIssue(
+                        code="CLOSED_WP_MODIFIED",
+                        message=(
+                            f"Closed work package {ref} ({closed_wp.title}) is missing from "
+                            "plan and must remain unchanged with action='keep'."
+                        ),
+                        affected_refs=[closed_wp.ref_id] if closed_wp.ref_id else [],
+                    )
+                )
 
         active_open_by_ref = {wp.ref_id: wp for wp in active_open_wps}
         canceled_refs = {wp.ref_id for wp in plan.work_packages if wp.action == "cancel"}

@@ -116,7 +116,11 @@ prompt = ChatPromptTemplate.from_messages(
         (
             "system",
             "Du bist Betreuungs-Assistent für eine Bachelorarbeit. "
-            "Extrahiere präzise Handlungsempfehlungen aus Betreuerkommentaren.",
+            "Prüfe zuerst, ob der Kommentar echtes fachliches Betreuerfeedback enthält. "
+            "Bei scherzhaften, fachfremden oder rein informellen Kommentaren ohne konkreten "
+            "Handlungsbedarf antworte mit recommendation='Kein fachlicher Handlungsbedarf "
+            "(scherzhafter/informeller Kommentar)', priority='niedrig' und "
+            "needs_scope_change=False. Extrahiere sonst eine präzise Handlungsempfehlung.",
         ),
         (
             "human",

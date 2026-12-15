@@ -29,7 +29,7 @@ htmlcov/
 !.env.client.example
 
 # User data
-csv/ 
+csv/
 
 # Local runtime data & SQLite databases
 data/

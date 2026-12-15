@@ -223,7 +223,7 @@
     <div class="ds-card-head">
       <h2>Teilnehmer manuell anlegen</h2>
     </div>
-    <p class="muted">Nur hier (oder per CSV-Provisionierung) angelegte Anzeigenamen können sich im Client anmelden. {{ projects|length }} OpenProject-Projekte verfügbar.</p>
+    <p class="muted">Teilnehmende legen beim ersten Client-Start ein eigenes Profil an; hier können zusätzlich Konten vorab angelegt oder Projekte zugewiesen werden. {{ projects|length }} OpenProject-Projekte verfügbar.</p>
     {% if project_error %}<div class="opc-banner danger" role="alert">{{ project_error }}</div>{% endif %}
     <form method="post" action="/instructor/participants/create" class="ds-stack">
       <div class="ds-field">
@@ -275,69 +275,6 @@
       </form>
     </div>
   </article>
-</section>
-
-<section id="reset-requests-section" class="ds-card ds-stack">
-  <div class="ds-card-head">
-    <div>
-      <h2>Projekt-Reset-Anfragen</h2>
-      <small>Eingehende Anfragen von Teilnehmenden zum Zurücksetzen ihres zugewiesenen OpenProject-Projekts auf den Ausgangszustand.</small>
-    </div>
-  </div>
-  {% if reset_requests %}
-  <div class="ds-table-wrap">
-    <table class="ds-table">
-      <thead>
-        <tr>
-          <th scope="col">Teilnehmer</th>
-          <th scope="col">Projekt</th>
-          <th scope="col">Grund</th>
-          <th scope="col">Zeitstempel</th>
-          <th scope="col">Status</th>
-          <th scope="col">Aktion</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for req in reset_requests %}
-        {% set reset_labels = {
-          'requested': ('Angefragt', 'warning'),
-          'resetting': ('Wird zurückgesetzt', 'progress'),
-          'completed': ('Zurückgesetzt', 'success'),
-          'rejected': ('Abgelehnt', 'danger'),
-          'failed': ('Fehlgeschlagen', 'danger')
-        } %}
-        {% set r_label, r_variant = reset_labels.get(req.status, (req.status, '')) %}
-        <tr>
-          <td><strong>{{ req.display_name or ('#' ~ req.participant_id) }}</strong></td>
-          <td>{{ req.project_name or ('Projekt #' ~ req.project_id) }} <code class="opc-code">#{{ req.project_id }}</code></td>
-          <td>{{ req.reason or '–' }}</td>
-          <td><small>{{ req.created_at[:19].replace('T', ' ') }} UTC</small></td>
-          <td>
-            <span class="ds-status {{ r_variant }}">{{ r_label }}</span>
-            {% if req.error_message %}<br><small class="opc-error-text">{{ req.error_message }}</small>{% endif %}
-          </td>
-          <td>
-            {% if req.status in ('requested', 'failed') %}
-            <div class="ds-row">
-              <form method="post" action="/instructor/reset-requests/{{ req.id }}/execute">
-                <button type="submit" class="ds-btn ds-btn-primary">Reset ausführen</button>
-              </form>
-              <form method="post" action="/instructor/reset-requests/{{ req.id }}/reject">
-                <button type="submit" class="ds-btn">Ablehnen</button>
-              </form>
-            </div>
-            {% else %}
-            <small class="muted">Erledigt</small>
-            {% endif %}
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <p class="muted">Keine offenen oder bisherigen Projekt-Reset-Anfragen.</p>
-  {% endif %}
 </section>
 
 <section id="participants-section" class="ds-card ds-stack">

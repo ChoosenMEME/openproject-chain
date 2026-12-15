@@ -529,7 +529,8 @@ def register_task_routes(
             return await page(
                 request, task_id, "Kein persönlicher OpenProject-API-Key hinterlegt.", 400
             )
-        access = checker(
+        access = await asyncio.to_thread(
+            checker,
             bootstrap.openproject.base_url,
             key,
             bootstrap.openproject.project_id,
@@ -577,6 +578,8 @@ def register_task_routes(
                     ),
                     encoding="utf-8",
                 )
+            else:
+                pending_path(session.participant_id).unlink(missing_ok=True)
         run_status: RunStatus = (
             "completed" if check == "Erfolgreich abgeschlossen" else "validation_error"
         )
@@ -675,7 +678,8 @@ def register_task_routes(
             return Response(status_code=400)
         key, _ = resolve_effective_api_key(session, settings)
         required = ("read", "create", "edit") if decision == "approve" else ("read",)
-        access = checker(
+        access = await asyncio.to_thread(
+            checker,
             bootstrap.openproject.base_url,
             key,
             bootstrap.openproject.project_id,

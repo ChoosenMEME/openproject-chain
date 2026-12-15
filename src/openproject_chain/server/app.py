@@ -61,6 +61,8 @@ from openproject_chain.server.security import (
     create_instructor_session_token,
     generate_session_token,
     hash_token,
+    is_https_request,
+    resolve_client_ip,
     verify_instructor_session_token,
     verify_password,
 )
@@ -138,8 +140,12 @@ def create_server_app(
     register_poll_ui(fastapi_app)
 
     def _enforce_rate_limit(request: Request, bucket: str) -> None:
-        client_host = request.client.host if request.client else "unknown"
-        if not limiter.check_and_record(f"{bucket}:{client_host}"):
+        client_ip = resolve_client_ip(
+            request.headers.get("x-forwarded-for"),
+            request.headers.get("x-real-ip"),
+            request.client.host if request.client else None,
+        )
+        if not limiter.check_and_record(f"{bucket}:{client_ip}"):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Too many requests. Please wait a moment and try again.",
@@ -292,7 +298,7 @@ def create_server_app(
     @fastapi_app.get("/api/v1/client/events")
     async def client_events(
         request: Request,
-        _participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
+        participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
     ) -> EventSourceResponse:
         """Stream live task_unlocked / task_locked / announcement SSE events."""
 
@@ -303,6 +309,13 @@ def create_server_app(
                         break
                     try:
                         payload = await asyncio.wait_for(queue.get(), timeout=15.0)
+                        if payload.event in {"progress_updated", "project_reset_requested"}:
+                            continue
+                        if (
+                            payload.participant_id is not None
+                            and payload.participant_id != participant.id
+                        ):
+                            continue
                         yield {
                             "event": payload.event,
                             "data": payload.model_dump_json(),
@@ -405,6 +418,12 @@ def create_server_app(
         participant: ParticipantRecord = Depends(_require_client),  # noqa: B008
     ) -> dict[str, Any]:
         tid = _require_unlocked_task(task_id)
+        current = db.get_task_help(participant.id, tid)
+        if len(current["hints"]) < 3:
+            raise HTTPException(
+                status_code=409,
+                detail="Tipps müssen der Reihe nach freigeschaltet werden.",
+            )
         db.unlock_task_help(participant.id, tid)
         await sse_bus.broadcast(
             SSEEventPayload(
@@ -419,9 +438,11 @@ def create_server_app(
     @fastapi_app.post("/api/v1/instructor/login")
     def instructor_login(
         body: InstructorLoginRequest,
+        request: Request,
         response: Response,
     ) -> dict[str, Any]:
         """Authenticate instructor and set signed HttpOnly session cookie."""
+        _enforce_rate_limit(request, "instructor_login")
         if body.username != cfg.instructor_username or not verify_password(
             body.password, cfg.instructor_password_hash
         ):
@@ -435,6 +456,7 @@ def create_server_app(
             value=token,
             httponly=True,
             samesite="lax",
+            secure=is_https_request(request.url.scheme, request.headers.get("x-forwarded-proto")),
             max_age=43_200,
         )
         return {"authenticated": True, "username": body.username}
@@ -486,7 +508,7 @@ def create_server_app(
         typed_task_id = cast(TaskId, task_id)
         unlocked_tasks = db.set_task_unlocked(typed_task_id, body.unlocked)
         stage_2_summary = (
-            seed_stage_2_for_all_participants(db, prov)
+            await asyncio.to_thread(seed_stage_2_for_all_participants, db, prov)
             if typed_task_id == "2A" and body.unlocked
             else None
         )
@@ -605,9 +627,13 @@ def create_server_app(
         else:
             targets = all_participants
 
-        results = [
-            prov.seed_project(p.project_id, body.action).model_dump(mode="json") for p in targets
-        ]
+        seen_projects: set[int] = set()
+        results = []
+        for p in targets:
+            if p.project_id <= 0 or p.project_id in seen_projects:
+                continue
+            seen_projects.add(p.project_id)
+            results.append(prov.seed_project(p.project_id, body.action).model_dump(mode="json"))
         return {
             "action": body.action,
             "count": len(results),

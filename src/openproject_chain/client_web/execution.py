@@ -27,6 +27,7 @@ class TaskExecution:
     events: list[dict[str, Any]] = field(default_factory=list)
     duration_sec: float = 0.0
     stale: bool = False
+    reset_stale: bool = False
 
 
 class TaskExecutor:
@@ -46,13 +47,24 @@ class TaskExecutor:
                 result = TaskExecution(**json.loads(path.read_text(encoding="utf-8")))
                 self._results[task_id] = result
         if result is not None:
-            result.stale = result.code_hash != self.workspace.read(task_id)[1]
+            result.stale = result.reset_stale or (
+                result.code_hash != self.workspace.read(task_id)[1]
+            )
         return result
+
+    def mark_stale_due_to_reset(self, task_id: TaskId) -> None:
+        """Mark the latest execution for a task as stale after a project reset."""
+        result = self.latest(task_id)
+        if result is not None:
+            result.reset_stale = True
+            result.stale = True
+            self.save(result)
 
     def is_running(self, task_id: TaskId) -> bool:
         return task_id in self._active
 
     def save(self, result: TaskExecution) -> None:
+        self.settings.data_dir.mkdir(parents=True, exist_ok=True)
         self._results[result.task_id] = result
         (self.settings.data_dir / f"task_{result.task_id.lower()}_latest.json").write_text(
             json.dumps(result.__dict__, ensure_ascii=False, default=str), encoding="utf-8"
