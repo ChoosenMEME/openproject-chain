@@ -269,6 +269,16 @@ class OpenProjectRESTClient:
             json_body=payload,
         )
 
+    def delete_relation(
+        self,
+        relation_id: int,
+        *,
+        project_id: int | str | None = None,
+    ) -> None:
+        """Delete a work package relation by ID (no retry)."""
+        self._enforce_project_scope(project_id)
+        self._request_write("DELETE", f"/api/v3/relations/{relation_id}")
+
     def list_comments(self, work_package_id: int) -> list[dict[str, Any]]:
         """List activities containing comments for a work package."""
         activities = self._collect_paginated(f"/api/v3/work_packages/{work_package_id}/activities")

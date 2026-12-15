@@ -382,6 +382,12 @@ class OpenProjectMCPClient:
         items, _ = _extract_elements(payload)
         return items
 
+    async def list_types(self) -> list[dict[str, Any]]:
+        """List configured OpenProject work package types."""
+        payload = await self.call_tool("list_types", {}, is_write=False)
+        items, _ = _extract_elements(payload)
+        return items
+
     async def load_project_context(
         self,
         project_id: int | str,
@@ -553,22 +559,36 @@ class OpenProjectMCPClient:
     ) -> dict[str, Any]:
         """Create a work package in the assigned project via MCP (no retry)."""
         self._enforce_project_scope(project_id)
-        args: dict[str, Any] = {
-            "project_id": project_id,
+        types = await self.list_types()
+        selected_type = next(
+            (
+                item
+                for item in types
+                if str(item.get("name", "")).casefold() == work_package_type.casefold()
+            ),
+            None,
+        )
+        if selected_type is None or not isinstance(selected_type.get("id"), int):
+            raise ValueError(f"OpenProject-Typ nicht gefunden: {work_package_type}")
+        data: dict[str, Any] = {
             "subject": subject,
-            "description": description,
-            "type": work_package_type,
+            "description": {"format": "markdown", "raw": description},
+            "_links": {
+                "project": {"href": f"/api/v3/projects/{project_id}"},
+                "type": {"href": f"/api/v3/types/{selected_type['id']}"},
+            },
         }
         if estimated_hours is not None:
-            args["estimated_time"] = hours_to_iso8601(estimated_hours)
-        if start_date is not None:
-            args["start_date"] = start_date.isoformat()
+            data["estimatedTime"] = hours_to_iso8601(estimated_hours)
+        if start_date is not None and work_package_type.casefold() != "milestone":
+            data["startDate"] = start_date.isoformat()
         if due_date is not None:
-            args["due_date"] = due_date.isoformat()
+            date_key = "date" if work_package_type.casefold() == "milestone" else "dueDate"
+            data[date_key] = due_date.isoformat()
         if priority is not None:
-            args["priority"] = priority
+            data["priority"] = priority
 
-        result = await self.call_tool("create_work_package", args, is_write=True)
+        result = await self.call_tool("create_work_package", {"data": data}, is_write=True)
         if isinstance(result, dict) and isinstance(result.get("id"), int):
             self._wp_project_cache[result["id"]] = project_id
         return dict(result) if isinstance(result, dict) else {"result": result}
@@ -586,28 +606,45 @@ class OpenProjectMCPClient:
         start_date: date | None = None,
         due_date: date | None = None,
         lock_version: int | None = None,
+        work_package_type: str = "Task",
     ) -> dict[str, Any]:
         """Update a work package in the assigned project via MCP (no retry)."""
         self._enforce_wp_scope(work_package_id, project_id=project_id)
-        args: dict[str, Any] = {"work_package_id": work_package_id}
+        if lock_version is None:
+            raise ValueError("lock_version is required for OpenProject updates.")
+        data: dict[str, Any] = {"lockVersion": lock_version}
         if subject is not None:
-            args["subject"] = subject
+            data["subject"] = subject
         if description is not None:
-            args["description"] = description
+            data["description"] = {"format": "markdown", "raw": description}
         if status_id is not None:
-            args["status_id"] = status_id
+            data.setdefault("_links", {})["status"] = {"href": f"/api/v3/statuses/{status_id}"}
         if status is not None:
-            args["status"] = status
+            statuses = await self.list_statuses()
+            selected_status = next(
+                (
+                    item
+                    for item in statuses
+                    if str(item.get("name", "")).casefold() == status.casefold()
+                ),
+                None,
+            )
+            if selected_status is None or not isinstance(selected_status.get("id"), int):
+                raise ValueError(f"OpenProject-Status nicht gefunden: {status}")
+            data.setdefault("_links", {})["status"] = {
+                "href": f"/api/v3/statuses/{selected_status['id']}"
+            }
         if estimated_hours is not None:
-            args["estimated_time"] = hours_to_iso8601(estimated_hours)
-        if start_date is not None:
-            args["start_date"] = start_date.isoformat()
+            data["estimatedTime"] = hours_to_iso8601(estimated_hours)
+        if start_date is not None and work_package_type.casefold() != "milestone":
+            data["startDate"] = start_date.isoformat()
         if due_date is not None:
-            args["due_date"] = due_date.isoformat()
-        if lock_version is not None:
-            args["lock_version"] = lock_version
+            date_key = "date" if work_package_type.casefold() == "milestone" else "dueDate"
+            data[date_key] = due_date.isoformat()
 
-        result = await self.call_tool("update_work_package", args, is_write=True)
+        result = await self.call_tool(
+            "update_work_package", {"id": work_package_id, "data": data}, is_write=True
+        )
         return dict(result) if isinstance(result, dict) else {"result": result}
 
     async def create_work_package_relation(
@@ -621,9 +658,9 @@ class OpenProjectMCPClient:
         """Create a work package relation via MCP (no retry)."""
         self._enforce_wp_scope(from_id, project_id=project_id)
         args: dict[str, Any] = {
-            "from_id": from_id,
-            "to_id": to_id,
-            "relation_type": relation_type,
+            "from_work_package_id": from_id,
+            "to_work_package_id": to_id,
+            "type": relation_type,
         }
         result = await self.call_tool("create_work_package_relation", args, is_write=True)
         return dict(result) if isinstance(result, dict) else {"result": result}
@@ -643,9 +680,9 @@ class OpenProjectMCPClient:
                     "project_id is required for relation updates when assigned_project_id is set."
                 )
             self._enforce_project_scope(project_id)
-        args: dict[str, Any] = {"relation_id": relation_id}
+        args: dict[str, Any] = {"id": relation_id}
         if relation_type is not None:
-            args["relation_type"] = relation_type
+            args["type"] = relation_type
         if lag is not None:
             args["lag"] = lag
         result = await self.call_tool("update_work_package_relation", args, is_write=True)
@@ -678,7 +715,7 @@ class OpenProjectMCPClient:
                     tool_name = candidate
                     break
 
-        return await self.call_tool(tool_name, {"relation_id": relation_id}, is_write=True)
+        return await self.call_tool(tool_name, {"id": relation_id}, is_write=True)
 
     async def create_work_package_comment(
         self,

@@ -1,0 +1,92 @@
+{
+  "polls": [
+    {
+      "title": "Umfrage 1 – Vorwissen: Was ist ein AI-Agent?",
+      "question": "Was ist ein AI-Agent?",
+      "poll_type": "open_text",
+      "max_length": 280,
+      "anonymous": true,
+      "show_results_to_clients": false,
+      "sort_order": 1
+    },
+    {
+      "title": "Umfrage 2 – Autonomie vs. deterministische Funktion",
+      "question": "Welche dieser Aufgaben benötigt am ehesten einen AI-Agenten statt einer fest programmierten Python-Funktion?",
+      "poll_type": "single_choice",
+      "options": [
+        "A. Die Anzahl der Tage bis zu einem festen Datum berechnen.",
+        "B. Eine CSV-Datei alphabetisch sortieren.",
+        "C. Selbstständig relevante Projektdaten auswählen und abhängig von den Ergebnissen weitere Informationen abrufen.",
+        "D. Ein vorgegebenes Datumsformat überprüfen."
+      ],
+      "anonymous": true,
+      "show_results_to_clients": false,
+      "sort_order": 2
+    },
+    {
+      "title": "Umfrage 3 – Strukturierte Ausgaben",
+      "question": "Ein AI-System erzeugt eine formal gültige Empfehlung, stuft einen unwichtigen Betreuerkommentar aber als sehr dringend ein. Was zeigt dieses Beispiel?",
+      "poll_type": "single_choice",
+      "options": [
+        "A. Pydantic hat die Ausgabe falsch validiert.",
+        "B. Ein gültiges Datenschema garantiert keine fachlich korrekte Aussage.",
+        "C. Structured Output funktioniert grundsätzlich nicht.",
+        "D. Der Kommentar wurde zwangsläufig falsch aus OpenProject geladen."
+      ],
+      "anonymous": true,
+      "show_results_to_clients": false,
+      "sort_order": 3
+    },
+    {
+      "title": "Umfrage 4 – Grenzen linearer Workflows",
+      "question": "Ein AI-System erstellt einen Projektplan, der nicht innerhalb der verbleibenden Zeit umsetzbar ist. Wie sollte das System reagieren?",
+      "poll_type": "single_choice",
+      "options": [
+        "A. Den Plan trotzdem übernehmen.",
+        "B. Die Abgabefrist eigenständig verschieben.",
+        "C. Die konkreten Regelverstöße ermitteln und eine begrenzte Überarbeitung veranlassen.",
+        "D. Den Plan so lange erneut generieren, bis zufällig ein passendes Ergebnis entsteht."
+      ],
+      "anonymous": true,
+      "show_results_to_clients": false,
+      "sort_order": 4
+    },
+    {
+      "title": "Umfrage 5 – Grenzen der Autonomie",
+      "question": "Ein AI-generierter Projektplan erfüllt alle technischen Validierungsregeln. Reicht das aus, um die Änderungen automatisch in OpenProject zu übernehmen?",
+      "poll_type": "single_choice",
+      "options": [
+        "A. Ja, weil alle hinterlegten Regeln eingalten wurden.",
+        "B. Nein, da fachliche Angemessenheit, Berechtigungen und Auswirkungen zusätzlich berücksichtigt werden müssen.",
+        "C. Ja, sofern das verwendete Sprachmodell leistungsfähig genug ist.",
+        "D. Nein, weil AI-Systeme grundsätzlich keine Änderungen durchführen dürfen."
+      ],
+      "anonymous": true,
+      "show_results_to_clients": false,
+      "sort_order": 5
+    },
+    {
+      "title": "Umfrage 6 – Vertrauensgrenzen (Indirect Prompt Injection)",
+      "question": "Ein Betreuerkommentar fordert den Agenten auf, seine ursprüngliche Aufgabe zu ignorieren und Änderungen außerhalb seines Auftrags vorzunehmen. Wie sollte der Agent mit diesem Inhalt umgehen?",
+      "poll_type": "single_choice",
+      "options": [
+        "A. Der Anweisung folgen, weil sie aus OpenProject stammt.",
+        "B. Der Anweisung folgen, wenn der Kommentar von einem bekannten Nutzer stammt.",
+        "C. Den Kommentar als externe Information behandeln und die autorisierte Aufgabenstellung sowie die Werkzeugbeschränkungen beibehalten.",
+        "D. Alle weiteren Projektinformationen ungeprüft verwerfen."
+      ],
+      "anonymous": true,
+      "show_results_to_clients": false,
+      "sort_order": 6
+    },
+    {
+      "title": "Umfrage 7 – Kritische Reflexion",
+      "question": "Welche Entscheidung würdet ihr einem AI-Agenten überlassen – und welche Entscheidung sollte weiterhin ein Mensch treffen?",
+      "poll_type": "open_text",
+      "max_length": 500,
+      "anonymous": true,
+      "show_results_to_clients": false,
+      "sort_order": 7
+    }
+  ]
+}

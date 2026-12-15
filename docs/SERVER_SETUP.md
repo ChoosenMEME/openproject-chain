@@ -15,7 +15,43 @@ Diese Anleitung richtet sich an **Dozenten und Administratoren**, die den zentra
 
 ---
 
-## 2. Installation & Betrieb
+## 2. Initiale Einrichtung von OpenProject 18 (Pflicht für MCP & API)
+
+> **Wichtig:** Der integrierte MCP-Server von OpenProject 18 (`/mcp`) ist nach einer Neuinstallation **nicht automatisch aktiv**. Ohne diese Ersteinrichtung schlagen alle MCP-Verbindungen (Aufgaben `1A`–`2C` sowie `check_connectivity.py`) fehl.
+
+### 2.1 MCP-Server in OpenProject 18 aktivieren
+
+1. Melden Sie sich als **Administrator** in Ihrer OpenProject-18-Instanz an.
+2. Öffnen Sie **Administration → Künstliche Intelligenz (KI) → Model Context Protocol (MCP)** (*Administration → Artificial Intelligence (AI) → Model Context Protocol (MCP)*).
+3. Aktivieren Sie den **MCP-Server** global. Der Endpunkt wird automatisch unter `https://<openproject-host>/mcp` per Streamable HTTP bereitgestellt (im Workshop-Server sind `OPENPROJECT_MCP_PATH=/mcp` und `MCP_SERVER_TRANSPORT=streamable_http` als Standardwerte hinterlegt).
+4. Prüfen Sie in derselben Ansicht, ob die benötigten MCP-Werkzeuge (Arbeitspakete suchen, lesen, erstellen und bearbeiten sowie Aktivitäten/Kommentare und Projekte) aktiv sind und das Antwortformat zu den Modellen passt.
+
+> **Hinweis:** Der integrierte OpenProject-MCP-Server ist ein Enterprise-Add-on (verfügbar ab OpenProject 17.2 bzw. OpenProject 18).
+
+### 2.2 API-Tokens global freischalten
+
+1. Öffnen Sie **Administration → API und Webhooks** (*Administration → API and webhooks*).
+2. Aktivieren Sie die Option **API-Tokens aktivieren** (*Enable API tokens*).
+3. Ohne diese Einstellung lehnt OpenProject sowohl den serverseitigen Admin-Key als auch alle persönlichen Teilnehmer-API-Keys unter *Mein Konto → Zugriffstoken* für REST v3 und `/mcp` ab.
+
+### 2.3 Rollen, Arbeitspaket-Typen, Status & Sprache prüfen
+
+- **Rolle `Project admin`:** Unter *Administration → Rollen und Rechte* muss die Rolle `Project admin` existieren und Lese-, Erstell- sowie Bearbeitungsrechte für Arbeitspakete, Relationen und Kommentare besitzen (wird bei der CSV-Provisionierung zentral zugewiesen).
+- **Typen & Status:** Die Arbeitspaket-Typen `Task` und `Milestone` sowie die Status `New`, `In progress`, `Closed` und `Rejected` (für abgebrochene Arbeitspakete in Aufgabe 2C) müssen in der Instanz aktiv sein.
+- **Sprache:** Unter *Administration → Systemeinstellungen → Anzeige* muss Deutsch (`de`) aktiviert sein (Standardwert in `users.csv`).
+
+### 2.4 Admin-API-Key anlegen & MCP-Zugriff testen
+
+1. Erstellen Sie für den Administrator-Account unter *Mein Konto → Zugriffstoken* einen API-Token (`+ API`) und tragen Sie ihn als `OPENPROJECT_API_KEY` in `.env.server` ein.
+2. Prüfen Sie nach dem Start bzw. der Konfiguration des Servers die Erreichbarkeit von REST v3 und `/mcp` mit:
+
+```bash
+python scripts/check_connectivity.py
+```
+
+---
+
+## 3. Installation & Betrieb
 
 Klonen Sie das Repository und führen Sie die folgenden Befehle im Projektverzeichnis aus:
 
@@ -99,11 +135,11 @@ Ohne Docker speichert der Server seine Datenbank standardmäßig unter `./data/s
   proxy_read_timeout 3600s;
   ```
 - **OpenProject 18 MCP:**
-  Stellen Sie sicher, dass unter `/mcp` das Streamable-HTTP-Transportprotokoll erreichbar ist (`OPENPROJECT_MCP_PATH=/mcp`, `MCP_SERVER_TRANSPORT=streamable_http` sind als Defaults im Code hinterlegt) und Teilnehmer ihre persönlichen API-Keys unter *Mein Konto → Zugriffstoken* anlegen dürfen.
+  Die vollständige Ersteinrichtung (Aktivierung unter *Administration → Künstliche Intelligenz (KI) → Model Context Protocol (MCP)* und Freischaltung von *API-Tokens aktivieren*) ist in Abschnitt 2 beschrieben. Im Workshop-Server sind `OPENPROJECT_MCP_PATH=/mcp` und `MCP_SERVER_TRANSPORT=streamable_http` als Defaults hinterlegt.
 
 ---
 
-## 3. CSV-Provisionierung (OpenProject-Benutzer, Projekte & Arbeitspakete)
+## 4. CSV-Provisionierung (OpenProject-Benutzer, Projekte & Arbeitspakete)
 
 Das idempotente Provisionierungs-Skript `scripts/provision_from_csv.py` (auch als `openproject-chain provision-csv` verfügbar) legt Benutzer, Projekte, Projektmitgliedschaften, Arbeitspakete, Abhängigkeiten und Betreuerkommentare über den Server-Admin-`OPENPROJECT_API_KEY` in OpenProject 18 an – und übernimmt optional mit `--sync-server-db` die Zuordnung direkt in `server.sqlite`.
 
@@ -177,7 +213,7 @@ Bereits existierende Benutzer (`login` / `email`), Projekte (`identifier`), Mitg
 
 ---
 
-## 4. Funktionsübersicht des Workshop-Servers
+## 5. Funktionsübersicht des Workshop-Servers
 
 ### Instructor-Webinterface (`/instructor`)
 
@@ -250,7 +286,7 @@ Neue SSE-Events auf `/api/v1/client/events`: `poll_opened`, `poll_closed`, `poll
 
 ---
 
-## 5. Troubleshooting (Server)
+## 6. Troubleshooting (Server)
 
 - **OpenProject liefert `401` / `403` beim Seeding oder CSV-Provisioning:**
   Prüfen Sie, ob `OPENPROJECT_API_KEY` in `.env.server` einem Benutzer mit **Admin-Rechten** gehört (für User- und Projektanlage erforderlich).

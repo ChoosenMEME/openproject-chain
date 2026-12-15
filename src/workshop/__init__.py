@@ -436,6 +436,26 @@ def get_checkpointer() -> Any:
     return MemorySaver()
 
 
+def _unwrap_exception_group(exc: BaseException) -> BaseException:
+    """Flatten BaseExceptionGroup trees so callers receive an actionable error."""
+    leaves: list[BaseException] = []
+
+    def _collect(err: BaseException) -> None:
+        if isinstance(err, BaseExceptionGroup):
+            for sub in err.exceptions:
+                _collect(sub)
+        else:
+            leaves.append(err)
+
+    _collect(exc)
+    if len(leaves) == 1:
+        return leaves[0]
+    if leaves:
+        details = "; ".join(f"{type(item).__name__}: {item}" for item in leaves)
+        return RuntimeError(details)
+    return exc
+
+
 def apply_plan_to_openproject(state: PlanState) -> dict[str, Any]:
     """Apply an explicitly approved and valid plan to the participant's OpenProject project."""
     if state.get("approved") is not True or os.environ.get("WORKSHOP_ALLOW_APPLY") != "true":
@@ -446,22 +466,25 @@ def apply_plan_to_openproject(state: PlanState) -> dict[str, Any]:
     plan_data = state.get("plan")
     if not isinstance(plan_data, dict):
         raise ValueError("Kein gültiger Projektplan zum Übernehmen vorhanden.")
-    counts = asyncio.run(
-        apply_approved_plan(
-            base_url=os.environ["WORKSHOP_OPENPROJECT_BASE_URL"],
-            mcp_url=os.environ["WORKSHOP_MCP_URL"],
-            mcp_transport=os.environ.get("WORKSHOP_MCP_TRANSPORT", "streamable_http"),
-            api_key=os.environ["WORKSHOP_OPENPROJECT_API_KEY"],
-            project_id=_project_id(),
-            original_context=context_obj.model_dump(mode="json"),
-            plan_data=plan_data,
-            current_date=date.fromisoformat(os.environ["WORKSHOP_SCENARIO_DATE"]),
-            remaining_workdays=int(os.environ["WORKSHOP_REMAINING_WORKDAYS"]),
-            hours_per_workday=float(os.environ.get("WORKSHOP_HOURS_PER_WORKDAY", "8.0")),
-            thread_id=os.environ["WORKSHOP_THREAD_ID"],
-            audit_path=Path(os.environ["WORKSHOP_SIDE_EFFECTS_PATH"]),
+    try:
+        counts = asyncio.run(
+            apply_approved_plan(
+                base_url=os.environ["WORKSHOP_OPENPROJECT_BASE_URL"],
+                mcp_url=os.environ["WORKSHOP_MCP_URL"],
+                mcp_transport=os.environ.get("WORKSHOP_MCP_TRANSPORT", "streamable_http"),
+                api_key=os.environ["WORKSHOP_OPENPROJECT_API_KEY"],
+                project_id=_project_id(),
+                original_context=context_obj.model_dump(mode="json"),
+                plan_data=plan_data,
+                current_date=date.fromisoformat(os.environ["WORKSHOP_SCENARIO_DATE"]),
+                remaining_workdays=int(os.environ["WORKSHOP_REMAINING_WORKDAYS"]),
+                hours_per_workday=float(os.environ.get("WORKSHOP_HOURS_PER_WORKDAY", "8.0")),
+                thread_id=os.environ["WORKSHOP_THREAD_ID"],
+                audit_path=Path(os.environ["WORKSHOP_SIDE_EFFECTS_PATH"]),
+            )
         )
-    )
+    except BaseExceptionGroup as eg:
+        raise _unwrap_exception_group(eg) from None
     _event("applied_changes", counts)
     _event("node", "apply")
     return {

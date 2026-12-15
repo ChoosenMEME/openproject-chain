@@ -30,6 +30,7 @@ htmlcov/
 
 # User data
 csv/
+docs/~$*
 
 # Local runtime data & SQLite databases
 data/

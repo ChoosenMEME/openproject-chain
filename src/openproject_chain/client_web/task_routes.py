@@ -402,6 +402,183 @@ def register_task_routes(
     def pending_path(participant_id: int) -> Path:
         return settings.data_dir / f"task_2c_pending_{participant_id}.json"
 
+    def _extract_error_detail(result: Any) -> str:
+        events = getattr(result, "events", None) or []
+        for event in reversed(events):
+            if isinstance(event, dict) and event.get("kind") == "error":
+                data = event.get("data")
+                if isinstance(data, dict) and str(data.get("message") or "").strip():
+                    return str(data["message"]).strip()
+        stderr = str(getattr(result, "stderr", "") or "").strip()
+        if not stderr:
+            return ""
+        lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+        for line in reversed(lines):
+            if line.startswith("ERROR_SUMMARY:"):
+                return line.removeprefix("ERROR_SUMMARY:").strip()
+        for line in reversed(lines):
+            if not set(line) <= set("+-| "):
+                return line
+        return lines[-1]
+
+    def _build_2c_approval_preview(pending: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not isinstance(pending, dict):
+            return None
+        values = pending.get("values")
+        if not isinstance(values, dict):
+            return None
+        plan = values.get("plan") if isinstance(values.get("plan"), dict) else None
+        if plan is None:
+            return None
+
+        payloads = pending.get("interrupt_payloads") or []
+        question = "Planänderungen prüfen und Freigabe erteilen?"
+        if isinstance(payloads, list) and payloads:
+            first = payloads[0]
+            if isinstance(first, dict) and first.get("question"):
+                question = str(first["question"])
+            elif isinstance(first, str) and first.strip():
+                question = first.strip()
+
+        raw_context = values.get("context")
+        context_dict: dict[str, Any] = raw_context if isinstance(raw_context, dict) else {}
+        orig_wps = context_dict.get("work_packages") or []
+        by_op_id: dict[int, dict[str, Any]] = {}
+        by_ref_id: dict[str, dict[str, Any]] = {}
+        op_id_to_ref: dict[int, str] = {}
+        for wp in orig_wps:
+            if not isinstance(wp, dict):
+                continue
+            op_id = wp.get("id")
+            ref_id = wp.get("ref_id")
+            if isinstance(op_id, int):
+                by_op_id[op_id] = wp
+                if isinstance(ref_id, str) and ref_id:
+                    op_id_to_ref[op_id] = ref_id
+            if isinstance(ref_id, str) and ref_id:
+                by_ref_id[ref_id] = wp
+
+        raw_report = values.get("report")
+        report: dict[str, Any] = raw_report if isinstance(raw_report, dict) else {}
+        raw_schedule_map = report.get("calculated_schedule")
+        schedule_map: dict[str, Any] = (
+            raw_schedule_map if isinstance(raw_schedule_map, dict) else {}
+        )
+        action_labels = {
+            "create": "Neu erstellen",
+            "update": "Anpassen",
+            "cancel": "Abbrechen",
+            "keep": "Beibehalten",
+        }
+        counts = {"create": 0, "update": 0, "cancel": 0, "keep": 0}
+        changes: list[dict[str, Any]] = []
+        unchanged: list[dict[str, Any]] = []
+
+        for item in plan.get("work_packages") or []:
+            if not isinstance(item, dict):
+                continue
+            action = str(item.get("action") or "keep")
+            if action in counts:
+                counts[action] += 1
+            ref_id = str(item.get("ref_id") or "")
+            op_id = item.get("openproject_id")
+            orig = (
+                by_op_id.get(op_id)
+                if isinstance(op_id, int) and op_id in by_op_id
+                else by_ref_id.get(ref_id)
+            )
+            raw_schedule = schedule_map.get(ref_id)
+            schedule: dict[str, Any] = raw_schedule if isinstance(raw_schedule, dict) else {}
+            if action == "keep":
+                unchanged_status = (
+                    orig.get("status") if isinstance(orig, dict) else None
+                ) or "Unverändert"
+                unchanged.append(
+                    {
+                        "ref_id": ref_id,
+                        "openproject_id": op_id,
+                        "title": item.get("title"),
+                        "effort_days": item.get("effort_days"),
+                        "status": unchanged_status,
+                    }
+                )
+                continue
+
+            old_effort = None
+            if isinstance(orig, dict) and orig.get("estimated_hours") is not None:
+                old_effort = round(float(orig["estimated_hours"]) / 8.0, 2)
+            old_deps = []
+            if isinstance(orig, dict) and isinstance(orig.get("depends_on_ids"), list):
+                old_deps = [
+                    op_id_to_ref.get(dep_id, f"#{dep_id}")
+                    for dep_id in orig["depends_on_ids"]
+                    if isinstance(dep_id, int)
+                ]
+            old_status = orig.get("status") if isinstance(orig, dict) else None
+            if action == "cancel":
+                new_status: str | None = "Abgebrochen"
+            elif action == "create":
+                new_status = "Neu"
+            else:
+                new_status = old_status
+            changes.append(
+                {
+                    "ref_id": ref_id,
+                    "openproject_id": op_id,
+                    "title": item.get("title"),
+                    "action": action,
+                    "action_label": action_labels.get(action, action),
+                    "work_package_type": item.get("work_package_type") or "Task",
+                    "description": item.get("description") or "",
+                    "old_title": orig.get("title") if isinstance(orig, dict) else None,
+                    "old_effort_days": old_effort,
+                    "new_effort_days": item.get("effort_days"),
+                    "old_status": old_status,
+                    "new_status": new_status,
+                    "old_depends_on": old_deps,
+                    "new_depends_on": item.get("depends_on") or [],
+                    "old_start_date": orig.get("start_date") if isinstance(orig, dict) else None,
+                    "old_due_date": orig.get("due_date") if isinstance(orig, dict) else None,
+                    "new_start_date": schedule.get("start_date"),
+                    "new_due_date": schedule.get("due_date"),
+                }
+            )
+
+        raw_method = plan.get("selected_method")
+        if isinstance(raw_method, dict):
+            method_name = raw_method.get("method_name")
+            method_rationale = raw_method.get("rationale")
+            data_source = raw_method.get("data_source")
+        elif isinstance(raw_method, str):
+            method_name = raw_method
+            method_rationale = None
+            data_source = None
+        else:
+            method_name = None
+            method_rationale = None
+            data_source = None
+
+        return {
+            "question": question,
+            "method_name": method_name,
+            "method_rationale": method_rationale,
+            "data_source": data_source,
+            "adjusted_research_question": plan.get("adjusted_research_question"),
+            "plan_rationale": plan.get("rationale"),
+            "valid": bool(values.get("valid")),
+            "revisions": values.get("revisions", 0),
+            "history": values.get("history") or [],
+            "metrics": {
+                "total_effort_days": report.get("total_effort_days"),
+                "critical_path_days": report.get("critical_path_days"),
+                "buffer_days": report.get("buffer_days"),
+                "deadline_date": report.get("deadline_date"),
+            },
+            "counts": counts,
+            "changes": changes,
+            "unchanged": unchanged,
+        }
+
     async def page(
         request: Request,
         task_id: TaskId,
@@ -482,6 +659,9 @@ def register_task_routes(
                 "result": result,
                 "help_data": help_data,
                 "pending": pending,
+                "approval_preview": _build_2c_approval_preview(pending)
+                if task_id == "2C"
+                else None,
                 "check_status": check_status,
                 "error": error,
             },
@@ -569,6 +749,7 @@ def register_task_routes(
                             "code_hash": result.code_hash,
                             "checkpoint_id": checkpoint.get("checkpoint_id"),
                             "values": checkpoint.get("values"),
+                            "interrupt_payloads": checkpoint.get("interrupt_payloads") or [],
                             "approved": False,
                             "run_id": run_id,
                             "created_at": datetime.now(UTC).isoformat(),
@@ -712,7 +893,7 @@ def register_task_routes(
                 None,
             )
             if result.status != "completed" or not isinstance(final, dict):
-                detail = result.stderr.strip().splitlines()[-1] if result.stderr.strip() else ""
+                detail = _extract_error_detail(result)
                 msg = (
                     f"Fortsetzung des Workflows fehlgeschlagen: {detail}"
                     if detail

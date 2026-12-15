@@ -101,16 +101,73 @@
 {% if task_id == '2C' and pending %}
 <section class="ds-card ds-stack">
   <h2>Plan zur Freigabe</h2>
-  <p>Der Workflow ist am Checkpoint {{ pending.checkpoint_id }} pausiert. Prüfe jede Änderung vor der Entscheidung.</p>
-  <p>Validierung: {{ 'gültig' if pending.values.valid else 'ungültig' }}</p>
-  {% if pending.values.plan %}
-  <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand</th><th>Beschreibung</th><th>Abhängigkeiten</th><th>Zeitraum</th></tr></thead><tbody>
-  {% for item in pending.values.plan.work_packages if item.action != 'keep' %}
-  {% set schedule = (pending.values.get('report') or {}).get('calculated_schedule', {}).get(item.ref_id, {}) %}
-  <tr><td>{{ item.title }} ({{ item.ref_id }}{% if item.openproject_id %}, #{{ item.openproject_id }}{% endif %})</td><td>{{ item.action }}</td><td>{{ item.effort_days }} AT</td><td>{{ item.description }}</td><td>{{ item.depends_on|join(', ') or '–' }}</td><td>{{ schedule.get('start_date', '–') }} bis {{ schedule.get('due_date', '–') }}</td></tr>
+  {% if approval_preview %}
+  <p><strong>Entscheidungsfrage:</strong> {{ approval_preview.question }}</p>
+  <div class="ds-row">
+    <span class="ds-badge">Validierung: {{ 'gültig' if approval_preview.valid else 'ungültig' }}</span>
+    <span class="ds-badge">Revisionen: {{ approval_preview.revisions }}</span>
+    <span class="ds-badge">{{ approval_preview.counts.create }} neu</span>
+    <span class="ds-badge">{{ approval_preview.counts.update }} angepasst</span>
+    <span class="ds-badge">{{ approval_preview.counts.cancel }} abgebrochen</span>
+    <span class="ds-badge">{{ approval_preview.counts.keep }} unverändert</span>
+  </div>
+  {% if approval_preview.method_name or approval_preview.adjusted_research_question %}
+  <div class="ds-stack">
+    {% if approval_preview.method_name %}
+    <p><strong>Gewählte Methode:</strong> {{ approval_preview.method_name }}{% if approval_preview.method_rationale %} — {{ approval_preview.method_rationale }}{% endif %}{% if approval_preview.data_source %} (Datenbasis: {{ approval_preview.data_source }}){% endif %}</p>
+    {% endif %}
+    {% if approval_preview.adjusted_research_question %}
+    <p><strong>Angepasste Forschungsfrage:</strong> {{ approval_preview.adjusted_research_question }}</p>
+    {% endif %}
+    {% if approval_preview.plan_rationale %}
+    <p class="ds-muted">Begründung: {{ approval_preview.plan_rationale }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if approval_preview.metrics.total_effort_days is not none %}
+  <p class="ds-muted">Gesamtaufwand: {{ approval_preview.metrics.total_effort_days }} AT | Kritischer Pfad: {{ approval_preview.metrics.critical_path_days }} AT | Puffer: {{ approval_preview.metrics.buffer_days }} AT{% if approval_preview.metrics.deadline_date %} | Frist: {{ approval_preview.metrics.deadline_date }}{% endif %}</p>
+  {% endif %}
+  {% if approval_preview.changes %}
+  <div class="ds-table-wrap"><table class="ds-table"><thead><tr><th>Arbeitspaket</th><th>Aktion</th><th>Aufwand (Vorher &rarr; Nachher)</th><th>Abhängigkeiten (Vorher &rarr; Nachher)</th><th>Zeitraum</th><th>Beschreibung</th></tr></thead><tbody>
+  {% for item in approval_preview.changes %}
+  <tr>
+    <td><strong>{{ item.title }}</strong><br><span class="ds-muted">{{ item.ref_id }}{% if item.openproject_id %}, #{{ item.openproject_id }}{% endif %} ({{ item.work_package_type }})</span>{% if item.old_title and item.old_title != item.title %}<br><span class="ds-muted">Vorher: {{ item.old_title }}</span>{% endif %}</td>
+    <td><span class="ds-badge">{{ item.action_label }}</span>{% if item.old_status and item.old_status != item.new_status %}<br><span class="ds-muted">{{ item.old_status }} &rarr; {{ item.new_status }}</span>{% endif %}</td>
+    <td>{% if item.old_effort_days is not none %}{{ item.old_effort_days }} AT &rarr; {% endif %}{{ item.new_effort_days }} AT</td>
+    <td>{% if item.old_depends_on %}{{ item.old_depends_on|join(', ') }} &rarr; {% endif %}{{ item.new_depends_on|join(', ') or '–' }}</td>
+    <td>{% if item.old_due_date and item.old_due_date != item.new_due_date %}<span class="ds-muted">Vorher bis {{ item.old_due_date }}</span><br>{% endif %}{{ item.new_start_date or '–' }} bis {{ item.new_due_date or '–' }}</td>
+    <td>{{ item.description }}</td>
+  </tr>
   {% endfor %}
   </tbody></table></div>
+  {% else %}
+  <p>Keine Änderungen an bestehenden Arbeitspaketen vorgesehen.</p>
   {% endif %}
+  {% if approval_preview.unchanged %}
+  <details class="ds-details">
+    <summary>Unveränderte Arbeitspakete ({{ approval_preview.unchanged|length }})</summary>
+    <ul>
+      {% for item in approval_preview.unchanged %}
+      <li>{{ item.ref_id }}{% if item.openproject_id %} (#{{ item.openproject_id }}){% endif %}: {{ item.title }} ({{ item.effort_days }} AT, {{ item.status }})</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% if approval_preview.history %}
+  <details class="ds-details">
+    <summary>Graph-Verlauf bis zum Checkpoint ({{ approval_preview.history|length }} Schritte)</summary>
+    <ol>
+      {% for step in approval_preview.history %}
+      <li>{{ step }}</li>
+      {% endfor %}
+    </ol>
+  </details>
+  {% endif %}
+  {% else %}
+  <p>Der Workflow ist am Checkpoint {{ pending.checkpoint_id }} pausiert. Prüfe jede Änderung vor der Entscheidung.</p>
+  <p>Validierung: {{ 'gültig' if pending.values.valid else 'ungültig' }}</p>
+  {% endif %}
+  <p class="ds-muted">Checkpoint: {{ pending.checkpoint_id }} | Thread: {{ pending.thread_id }}</p>
   <div class="ds-row">
     <form method="post" action="/tasks/2c/decision" onsubmit="return confirm('Die angezeigten Änderungen jetzt in OpenProject übernehmen?')">
       <input type="hidden" name="decision" value="approve">
@@ -188,7 +245,11 @@
     {% set checkpoints = result.events|selectattr('kind', 'equalto', 'checkpoint')|list %}
     {% if checkpoints %}<p>Gespeicherter Checkpoint: {{ checkpoints[-1].data.checkpoint_id }}</p>{% endif %}
     {% set applied = result.events|selectattr('kind', 'equalto', 'applied_changes')|list %}
-    {% if applied %}<p>In OpenProject übernommen: {{ applied[-1].data.created }} erstellt, {{ applied[-1].data.updated }} geändert, {{ applied[-1].data.canceled }} abgebrochen, {{ applied[-1].data.skipped }} bereits angewendet.</p>{% endif %}
+    {% if applied %}
+      <p><strong>In OpenProject übernommen:</strong> {{ applied[-1].data.created }} erstellt, {{ applied[-1].data.updated }} geändert, {{ applied[-1].data.canceled }} abgebrochen, {{ applied[-1].data.skipped }} bereits angewendet.</p>
+    {% elif result.final_state and result.final_state.get('approved') is sameas false and not pending %}
+      <p><strong>Abgelehnt:</strong> Keine Änderungen in OpenProject übernommen.</p>
+    {% endif %}
   {% endif %}
   <details><summary>Technisches Ausführungsprotokoll</summary>
     {% for event in result.events %}<pre class="task-output">{{ event.kind }}: {{ event.data|tojson(indent=2) }}</pre>{% endfor %}

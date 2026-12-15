@@ -421,3 +421,131 @@ def test_mark_stale_due_to_reset_persists_across_latest_calls(tmp_path: Path) ->
 
     fresh_executor = TaskExecutor(settings, workspace)
     assert fresh_executor.latest("2C").stale is True  # type: ignore[union-attr]
+
+
+def test_worker_formats_exception_group_summary() -> None:
+    from openproject_chain.client_web.worker import _format_exception_summary
+
+    nested = ExceptionGroup(
+        "unhandled errors in a TaskGroup",
+        [ExceptionGroup("sub", [RuntimeError("MCP-Verbindung fehlgeschlagen")])],
+    )
+    summary = _format_exception_summary(nested)
+    assert "RuntimeError: MCP-Verbindung fehlgeschlagen" in summary
+    assert "+---" not in summary
+
+
+@pytest.mark.asyncio
+async def test_2c_resume_error_reports_root_cause_not_box_border(tmp_path: Path) -> None:
+    settings = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspace",
+        workshop_server_url="http://127.0.0.1:9",
+    )
+    workspace = ParticipantWorkspace(settings.workspace_dir)
+    workspace.initialize()
+    workspace.file("2C").write_text(
+        """from typing import TypedDict
+from langgraph.graph import START, END, StateGraph
+from langgraph.types import interrupt
+import workshop
+
+class State(TypedDict, total=False):
+    approved: bool
+
+def approve(state):
+    return {"approved": interrupt("Freigeben?")}
+
+def apply_step(state):
+    raise ExceptionGroup("TaskGroup", [RuntimeError("Echte Ursache sichtbar")])
+
+graph = StateGraph(State)
+graph.add_node("approve", approve)
+graph.add_node("apply", apply_step)
+graph.add_edge(START, "approve")
+graph.add_edge("approve", "apply")
+graph.add_edge("apply", END)
+app = graph.compile(checkpointer=workshop.get_checkpointer())
+workshop.initial_state = lambda: {}
+""",
+        encoding="utf-8",
+    )
+    executor = TaskExecutor(settings, workspace)
+    first = await executor.run("2C", _bootstrap(), "personal-key", thread_id="err-test")
+    assert first.status == "completed"
+
+    resumed = await executor.run(
+        "2C", _bootstrap(), "personal-key", thread_id="err-test", resume_decision=True
+    )
+    assert resumed.status == "error"
+    err_events = [e for e in resumed.events if e["kind"] == "error"]
+    assert err_events
+    assert "RuntimeError: Echte Ursache sichtbar" in err_events[-1]["data"]["message"]
+    assert "ERROR_SUMMARY: RuntimeError: Echte Ursache sichtbar" in resumed.stderr
+
+
+def test_2c_approval_preview_renders_in_client_task_page(tmp_path: Path) -> None:
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from openproject_chain.client_web.app import create_client_app
+    from openproject_chain.client_web.session_store import ClientSessionStore, LocalClientSession
+    from openproject_chain.domain.plan_validator import validate_project_plan
+    from tests.unit.test_plan_validator import _scenario_context, _valid_plan
+
+    settings = ClientSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path / "data",
+        workspace_dir=tmp_path / "workspace",
+        workshop_server_url="http://127.0.0.1:9",
+    )
+    boot = _bootstrap().model_copy(update={"unlocked_tasks": ["1A", "1B", "2A", "2B", "2C"]})
+    store = ClientSessionStore(settings)
+    store.save_session(
+        LocalClientSession(
+            participant_id=1,
+            display_name="Test",
+            session_token="tok",
+            openproject=boot.openproject,
+            scenario=boot.scenario,
+            openproject_api_key="personal-key",
+        )
+    )
+    store.save_state_cache(boot)
+    context = _scenario_context()
+    plan = _valid_plan()
+    report = validate_project_plan(plan, context, date(2026, 12, 14), 30)
+    workspace = ParticipantWorkspace(settings.workspace_dir)
+    workspace.initialize()
+    pending_file = settings.data_dir / "task_2c_pending_1.json"
+    pending_file.write_text(
+        json.dumps(
+            {
+                "thread_id": "t-2c",
+                "code_hash": workspace.read("2C")[1],
+                "checkpoint_id": "cp-1",
+                "interrupt_payloads": [{"question": "Planänderungen jetzt freigeben?"}],
+                "values": {
+                    "context": context.model_dump(mode="json"),
+                    "plan": plan.model_dump(mode="json"),
+                    "report": report.model_dump(mode="json"),
+                    "valid": True,
+                    "revisions": 1,
+                    "history": ["generate", "validate"],
+                },
+                "approved": False,
+                "created_at": "2026-12-14T12:00:00+00:00",
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    app = create_client_app(settings)
+    with TestClient(app) as client:
+        resp = client.get("/tasks/2C")
+    assert resp.status_code == 200
+    assert "Planänderungen jetzt freigeben?" in resp.text
+    assert "Systematische Dokumenten- und Prozessanalyse" in resp.text
+    assert "Aufwand (Vorher &rarr; Nachher)" in resp.text

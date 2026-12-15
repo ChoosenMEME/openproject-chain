@@ -12,7 +12,11 @@ import networkx as nx
 from pydantic import BaseModel, Field
 
 from openproject_chain.clients.openproject_rest import OpenProjectRESTClient
-from openproject_chain.clients.seeding import SeedResult, reset_project
+from openproject_chain.clients.seeding import (
+    SeedResult,
+    build_work_package_schedule,
+    reset_project,
+)
 from openproject_chain.config import (
     DEFAULT_HOURS_PER_WORKDAY,
     DEFAULT_REMAINING_WORKDAYS,
@@ -57,6 +61,7 @@ WORK_PACKAGES_REQUIRED_COLUMNS: tuple[str, ...] = (
     "comment",
 )
 DEFAULT_PROJECT_ROLE = "Project admin"
+CANONICAL_TASK_REFS = frozenset(f"WP-{number:02d}" for number in range(1, 10))
 
 
 class CsvUserSpec(BaseModel):
@@ -384,6 +389,10 @@ def _wp_subject(wp: CsvWorkPackageSpec) -> str:
 
 def _schedule_fields(wp: CsvWorkPackageSpec, application_date: date) -> dict[str, str | bool]:
     """Set dates for the fixed application timeline and canonical milestones."""
+    if wp.wp_type == "Task" and wp.wp_ref in CANONICAL_TASK_REFS:
+        scenario_date = add_workdays(application_date, 6)
+        start_date, due_date = build_work_package_schedule(scenario_date)[wp.wp_ref]
+        return {"startDate": start_date.isoformat(), "dueDate": due_date.isoformat()}
     if wp.wp_ref == "WP-11" and wp.wp_type == "Milestone":
         return {"date": application_date.isoformat()}
     if wp.wp_ref == "WP-12" and wp.wp_type == "Task":
@@ -782,6 +791,12 @@ def provision_from_csv(
                 if schedule_fields:
                     try:
                         current_wp = rest_client.get_work_package(wp_id)
+                        if wp.wp_ref in CANONICAL_TASK_REFS:
+                            schedule_fields = {
+                                key: value
+                                for key, value in schedule_fields.items()
+                                if not current_wp.get(key)
+                            }
                         if all(
                             current_wp.get(key) == value for key, value in schedule_fields.items()
                         ):

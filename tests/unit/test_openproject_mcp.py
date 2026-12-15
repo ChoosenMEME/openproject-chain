@@ -222,6 +222,8 @@ async def test_mcp_read_retries_and_no_write_retries() -> None:
     sleeps: list[float] = []
 
     def _handler(name: str, _args: dict[str, Any]) -> Any:
+        if name == "list_types":
+            return {"_embedded": {"elements": [{"id": 1, "name": "Task"}]}}
         if name == "list_statuses":
             attempts["read"] += 1
             if attempts["read"] < 3:
@@ -283,4 +285,70 @@ async def test_mcp_tenant_isolation_and_delete_relation() -> None:
         await client.update_work_package(999, subject="Unknown ownership")
 
     await client.delete_work_package_relation(12, project_id=42)
-    assert fake_session.calls[-1] == ("remove_work_package_relation", {"relation_id": 12})
+    assert fake_session.calls[-1] == ("remove_work_package_relation", {"id": 12})
+
+
+async def test_mcp_write_arguments_match_openproject_tool_schema() -> None:
+    def handler(name: str, _args: dict[str, Any]) -> Any:
+        if name == "list_types":
+            return {"_embedded": {"elements": [{"id": 1, "name": "Task"}]}}
+        if name == "list_statuses":
+            return {"_embedded": {"elements": [{"id": 14, "name": "Rejected"}]}}
+        if name == "create_work_package":
+            return {"id": 501}
+        return {"ok": True}
+
+    session = _FakeSession(handler=handler)
+
+    @asynccontextmanager
+    async def factory() -> AsyncIterator[_FakeSession]:
+        yield session
+
+    client = OpenProjectMCPClient(
+        "https://op.example.com/mcp", "key", assigned_project_id=42, session_factory=factory
+    )
+    await client.create_work_package(42, "New WP", description="Text", estimated_hours=8)
+    await client.update_work_package(501, project_id=42, status="Rejected", lock_version=3)
+    await client.update_work_package(
+        501,
+        project_id=42,
+        subject="Revised WP",
+        start_date=date(2026, 12, 15),
+        due_date=date(2026, 12, 18),
+        lock_version=4,
+    )
+    await client.create_work_package_relation(501, 502, project_id=42)
+    await client.delete_work_package_relation(9, project_id=42)
+
+    calls = dict(session.calls)
+    assert calls["create_work_package"] == {
+        "data": {
+            "subject": "New WP",
+            "description": {"format": "markdown", "raw": "Text"},
+            "_links": {
+                "project": {"href": "/api/v3/projects/42"},
+                "type": {"href": "/api/v3/types/1"},
+            },
+            "estimatedTime": "PT8H",
+        }
+    }
+    update_calls = [args for name, args in session.calls if name == "update_work_package"]
+    assert update_calls[0] == {
+        "id": 501,
+        "data": {"lockVersion": 3, "_links": {"status": {"href": "/api/v3/statuses/14"}}},
+    }
+    assert update_calls[1] == {
+        "id": 501,
+        "data": {
+            "lockVersion": 4,
+            "subject": "Revised WP",
+            "startDate": "2026-12-15",
+            "dueDate": "2026-12-18",
+        },
+    }
+    assert calls["create_work_package_relation"] == {
+        "from_work_package_id": 501,
+        "to_work_package_id": 502,
+        "type": "follows",
+    }
+    assert calls["delete_work_package_relation"] == {"id": 9}

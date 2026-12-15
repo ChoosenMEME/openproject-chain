@@ -50,7 +50,10 @@ async def test_approved_plan_checks_scope_and_does_not_repeat_writes(
             return None
 
         def get_work_package(self, _wp_id: int) -> dict[str, Any]:
-            return {"_links": {"project": {"href": f"/api/v3/projects/{scope['project_id']}"}}}
+            return {
+                "lockVersion": 1,
+                "_links": {"project": {"href": f"/api/v3/projects/{scope['project_id']}"}},
+            }
 
     monkeypatch.setattr(apply_plan, "OpenProjectMCPClient", FakeMCP)
     monkeypatch.setattr(apply_plan, "OpenProjectRESTClient", FakeREST)
@@ -138,7 +141,7 @@ async def test_approved_plan_syncs_depends_on_relations(monkeypatch: Any, tmp_pa
             return None
 
         def get_work_package(self, _wp_id: int) -> dict[str, Any]:
-            return {"_links": {"project": {"href": "/api/v3/projects/1"}}}
+            return {"lockVersion": 1, "_links": {"project": {"href": "/api/v3/projects/1"}}}
 
     monkeypatch.setattr(apply_plan, "OpenProjectMCPClient", FakeMCP)
     monkeypatch.setattr(apply_plan, "OpenProjectRESTClient", FakeREST)
@@ -165,3 +168,85 @@ async def test_approved_plan_syncs_depends_on_relations(monkeypatch: Any, tmp_pa
     await apply_plan.apply_approved_plan(**arguments)
     assert len(created_rels) == created_count
     assert deleted_rels == [9001]
+
+
+def test_canonical_digest_ignores_work_package_ordering() -> None:
+    ctx_a = {
+        "project": {"id": 1},
+        "work_packages": [
+            {"id": 2, "subject": "B", "depends_on_ids": [3, 1]},
+            {"id": 1, "subject": "A", "depends_on_ids": []},
+        ],
+    }
+    ctx_b = {
+        "project": {"id": 1},
+        "work_packages": [
+            {"id": 1, "subject": "A", "depends_on_ids": []},
+            {"id": 2, "subject": "B", "depends_on_ids": [1, 3]},
+        ],
+    }
+    assert apply_plan._digest(ctx_a) == apply_plan._digest(ctx_b)
+
+
+@pytest.mark.asyncio
+async def test_apply_plan_omits_start_date_for_milestones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = _scenario_context()
+    plan = _valid_plan()
+    milestone_wp = next(wp for wp in plan.work_packages if wp.work_package_type == "Milestone")
+    milestone_wp.action = "update"
+    captured_updates: list[dict[str, Any]] = []
+
+    class FakeMCP:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        async def __aenter__(self) -> FakeMCP:
+            return self
+
+        async def __aexit__(self, *_args: Any) -> None:
+            return None
+
+        async def load_project_context(self, _project_id: int) -> Any:
+            return context
+
+        async def update_work_package(self, wp_id: int, **kwargs: Any) -> dict[str, Any]:
+            captured_updates.append({"wp_id": wp_id, **kwargs})
+            return {"id": wp_id}
+
+    class FakeREST:
+        def __init__(self, *_args: Any) -> None:
+            pass
+
+        def __enter__(self) -> FakeREST:
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            return None
+
+        def get_work_package(self, _wp_id: int) -> dict[str, Any]:
+            return {"lockVersion": 1, "_links": {"project": {"href": "/api/v3/projects/1"}}}
+
+    monkeypatch.setattr(apply_plan, "OpenProjectMCPClient", FakeMCP)
+    monkeypatch.setattr(apply_plan, "OpenProjectRESTClient", FakeREST)
+    await apply_plan.apply_approved_plan(
+        base_url="https://op.example.com",
+        mcp_url="https://op.example.com/mcp",
+        mcp_transport="streamable_http",
+        api_key="personal-key",
+        project_id=1,
+        original_context=context.model_dump(mode="json"),
+        plan_data=plan.model_dump(mode="json"),
+        current_date=date(2026, 12, 14),
+        remaining_workdays=30,
+        hours_per_workday=8,
+        thread_id="ms-thread",
+        audit_path=tmp_path / "ms_writes.sqlite",
+    )
+    milestone_updates = [u for u in captured_updates if u["wp_id"] == milestone_wp.openproject_id]
+    assert len(milestone_updates) == 1
+    assert milestone_updates[0]["start_date"] is None
+    assert milestone_updates[0]["due_date"] is not None
+    assert milestone_updates[0]["lock_version"] == 1
+    assert "openproject-chain-ref: WP-10" in milestone_updates[0]["description"]

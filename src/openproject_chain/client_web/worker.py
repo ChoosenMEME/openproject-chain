@@ -166,6 +166,11 @@ def main() -> None:
                 "checkpoint_id": snapshot.config.get("configurable", {}).get("checkpoint_id"),
                 "values": snapshot.values,
                 "interrupts": [str(item) for task in snapshot.tasks for item in task.interrupts],
+                "interrupt_payloads": [
+                    getattr(item, "value", item)
+                    for task in snapshot.tasks
+                    for item in task.interrupts
+                ],
             },
         )
     elif "result" in result:
@@ -175,11 +180,41 @@ def main() -> None:
         _event("final_state", value)
 
 
+def _extract_leaf_exceptions(exc: BaseException) -> list[BaseException]:
+    """Flatten BaseExceptionGroup trees into their leaf exceptions."""
+    if isinstance(exc, BaseExceptionGroup):
+        leaves: list[BaseException] = []
+        for sub in exc.exceptions:
+            leaves.extend(_extract_leaf_exceptions(sub))
+        return leaves or [exc]
+    return [exc]
+
+
+def _format_exception_summary(exc: BaseException) -> str:
+    """Return a concise single-line summary even for nested ExceptionGroups."""
+    leaves = _extract_leaf_exceptions(exc)
+    parts: list[str] = []
+    for leaf in leaves:
+        text = str(leaf).strip()
+        parts.append(f"{type(leaf).__name__}: {text}" if text else type(leaf).__name__)
+    return "; ".join(dict.fromkeys(parts))
+
+
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException as exc:
         import traceback
 
         traceback.print_exc()
+        summary = _format_exception_summary(exc)
+        print(f"ERROR_SUMMARY: {summary}", file=sys.stderr, flush=True)
+        try:
+            import workshop
+
+            workshop._event("error", {"type": type(exc).__name__, "message": summary})
+        except Exception:
+            pass
         sys.exit(1)

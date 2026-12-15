@@ -1,6 +1,6 @@
 # OpenProject-Chain – Teilnehmer-Client
 
-> **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](docs/SERVER_SETUP.md) dokumentiert.
+> **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers, die initiale Einrichtung von OpenProject 18 (inkl. Aktivierung des MCP-Servers) sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](docs/SERVER_SETUP.md) dokumentiert.
 
 **OpenProject-Chain** verbindet lokal bearbeitbare Python-Aufgaben zu MCP, LangChain, LCEL und LangGraph mit einer **OpenProject-18-Instanz** und dem zentralen Workshop-Server (`https://dswvi.dynv6.net`).
 
@@ -11,14 +11,59 @@
 - Ein **Anzeigename**, den Sie bei der Anmeldung selbst eingeben
 - Ihr persönlicher **OpenProject-API-Key** für die Aufgaben mit OpenProject-Zugriff (siehe Abschnitt 3)
 - Ein **LLM-API-Key** (OpenAI-kompatibler Endpunkt)
-- **Weg A (ohne Docker):** Python **3.12+** (`python --version`)
-- **Weg B (mit Docker):** Docker Desktop / Docker Engine inkl. Docker Compose
+- **Weg A (empfohlen – mit Docker):** Docker Desktop / Docker Engine inkl. Docker Compose
+- **Weg B (ohne Docker):** Python **3.12+** (`python --version`)
 
 ---
 
 ## 2. Installation & Start
 
-### Weg A: Ohne Docker (Python `venv` – empfohlen für lokale Entwicklung)
+### Weg A: Mit Docker (empfohlen)
+
+#### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/ChoosenMEME/openproject-chain.git
+cd openproject-chain
+
+Copy-Item .env.client.example .env.client
+```
+
+#### macOS / Linux
+
+```bash
+git clone https://github.com/ChoosenMEME/openproject-chain.git
+cd openproject-chain
+
+cp .env.client.example .env.client
+```
+
+Öffnen Sie `.env.client` und tragen Sie Ihre LLM-Zugangsdaten ein:
+
+```dotenv
+WORKSHOP_SERVER_URL=https://dswvi.dynv6.net
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_API_KEY=your_llm_api_key
+LLM_MODEL=gpt-4o
+# OPENPROJECT_API_KEY=your_personal_openproject_api_key  # alternativ direkt im Webinterface eingeben
+```
+
+Starten Sie anschließend den Client-Container:
+
+```bash
+docker compose -f compose.yml up -d
+```
+
+Öffnen Sie im Browser **http://localhost:8080**. Persistente Daten liegen im Docker-Volume `client_data` unter `/app/data`. Der Ordner `./workspace` ist als Bind-Mount nach `/app/workspace` eingebunden; bearbeitete Python-Dateien bleiben auf dem Host erhalten. Das Client-Image schreibt als Benutzer mit UID/GID 1000. Auf Linux muss dieser Benutzer den Host-Ordner `workspace/` beschreiben können.
+
+Die Image-Compose-Datei zieht bei jedem Start `ghcr.io/choosenmeme/openproject-chain-client:latest`. Für einen lokalen Build aus dem Repository verwenden Sie stattdessen `docker compose -f docker/docker-compose.client.yml up -d --build`.
+
+---
+
+### Weg B: Ohne Docker (Python `venv` / `uv`)
+
+<details>
+<summary>Alternative Installation ohne Docker mit Python <code>venv</code> oder <code>uv</code> (aufklappen)</summary>
 
 #### Windows (PowerShell)
 
@@ -46,7 +91,18 @@ pip install -e .
 cp .env.client.example .env.client
 ```
 
-**Optional mit `uv`:** `uv` muss separat installiert werden. Die oben gezeigte Variante mit `venv` und `pip` benötigt es nicht. Installationsbefehle aus der [offiziellen uv-Dokumentation](https://docs.astral.sh/uv/getting-started/installation/):
+Öffnen Sie `.env.client` und tragen Sie Ihre LLM-Zugangsdaten ein (siehe Vorlage oben). Starten Sie anschließend das lokale Client-Webinterface:
+
+```bash
+openproject-chain ui
+```
+
+Öffnen Sie im Browser **http://127.0.0.1:8080**. Lokale Daten (`client_session.json`, `checkpoints.sqlite`, `side_effects.sqlite`, `runs/`) werden automatisch unter `./data` gespeichert.
+
+<details>
+<summary>Optional: Installation mit <code>uv</code> (aufklappen)</summary>
+
+`uv` muss separat installiert werden. Die oben gezeigte Variante mit `venv` und `pip` benötigt es nicht. Installationsbefehle aus der [offiziellen uv-Dokumentation](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```powershell
 # Windows (PowerShell)
@@ -60,59 +116,13 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 
 Danach kannst du im geklonten Projekt stattdessen `uv sync` und `uv run openproject-chain ui` ausführen. `uv sync` legt die Projektumgebung an und installiert die Abhängigkeiten aus `uv.lock`.
 
-Öffnen Sie `.env.client` und tragen Sie Ihre LLM-Zugangsdaten ein:
+</details>
 
-```dotenv
-WORKSHOP_SERVER_URL=https://dswvi.dynv6.net
-LLM_BASE_URL=https://api.openai.com/v1
-LLM_API_KEY=your_llm_api_key
-LLM_MODEL=gpt-4o
-# OPENPROJECT_API_KEY=your_personal_openproject_api_key  # alternativ direkt im Webinterface eingeben
-```
-
-Starten Sie anschließend das lokale Client-Webinterface:
-
-```bash
-openproject-chain ui
-```
-
-Öffnen Sie im Browser **http://127.0.0.1:8080**. Lokale Daten (`client_session.json`, `checkpoints.sqlite`, `side_effects.sqlite`, `runs/`) werden automatisch unter `./data` gespeichert.
-
----
-
-### Weg B: Mit Docker
-
-#### Windows (PowerShell)
-
-```powershell
-git clone https://github.com/ChoosenMEME/openproject-chain.git
-cd openproject-chain
-
-Copy-Item .env.client.example .env.client
-# .env.client mit LLM_BASE_URL, LLM_API_KEY und LLM_MODEL ausfüllen
-
-docker compose -f compose.yml up -d
-```
-
-#### macOS / Linux
-
-```bash
-git clone https://github.com/ChoosenMEME/openproject-chain.git
-cd openproject-chain
-
-cp .env.client.example .env.client
-# .env.client mit LLM_BASE_URL, LLM_API_KEY und LLM_MODEL ausfüllen
-
-docker compose -f compose.yml up -d
-```
-
-Öffnen Sie im Browser **http://localhost:8080**. Persistente Daten liegen im Docker-Volume `client_data` unter `/app/data`. Der Ordner `./workspace` ist als Bind-Mount nach `/app/workspace` eingebunden; bearbeitete Python-Dateien bleiben auf dem Host erhalten. Das Client-Image schreibt als Benutzer mit UID/GID 1000. Auf Linux muss dieser Benutzer den Host-Ordner `workspace/` beschreiben können.
+</details>
 
 ### Aufgaben bearbeiten
 
 Beim ersten Start werden `workspace/task_1a.py` bis `workspace/task_2c.py` angelegt. Vorhandene Dateien werden nicht überschrieben. Öffne die auf der Aufgabenseite angezeigte Datei in deinem lokalen Projektordner, ergänze die TODOs und speichere sie. Die schreibgeschützte Codeansicht aktualisiert sich automatisch. Zum Ausführen der gespeicherten Datei klicke auf „Ausführen“. Mit „Auf Starter zurücksetzen“ werden eigene Änderungen erst nach Bestätigung verworfen. Den Workspace-Pfad kannst du mit `WORKSPACE_DIR` anpassen.
-
-Die Image-Compose-Datei zieht bei jedem Start `ghcr.io/choosenmeme/openproject-chain-client:latest`. Für einen lokalen Build aus dem Repository verwenden Sie stattdessen `docker compose -f docker/docker-compose.client.yml up -d --build`.
 
 ---
 
@@ -145,6 +155,7 @@ Nach dem Start unter `http://localhost:8080` stehen folgende Bereiche bereit:
 - **Aufgabe 2B (`/tasks/2b`)**: Ergänze einen bedingten LangGraph-Zyklus für höchstens vier Planrevisionen.
 - **Aufgabe 2C (`/tasks/2c`)**: Ergänze `interrupt()` und einen Checkpointer. Bestätige angezeigte Änderungen ausdrücklich in der Oberfläche, bevor OpenProject beschrieben wird.
 - **Umfragen (`/polls`)**: Live-Umfragen des Dozenten (Einfachauswahl, Mehrfachauswahl, Skala, Freitext). Ein Zähler-Badge in der Seitenleiste zeigt, wie viele **offene, noch unbeantwortete** Fragen anstehen. Neue Fragen, Schließungen und – sofern freigegeben – Ergebnisse erscheinen live per SSE/HTMX ohne Seitenreload. Solange eine Frage offen ist, können Sie Ihre Antwort beliebig oft ändern (pro Frage zählt nur die letzte Antwort); danach ist sie gesperrt. Bei anonymen Umfragen sieht niemand Ihren Namen. Ein gerade ausgefülltes Formular wird bei Listenänderungen nicht überschrieben. Umfragen benötigen eine Verbindung zum Workshop-Server (kein Offline-Cache). Tastatur: Alle Optionen sind per Tab/Pfeiltasten/Leertaste bedienbar.
+
 ---
 
 ## 5. Client-CLI-Referenz
@@ -152,6 +163,7 @@ Nach dem Start unter `http://localhost:8080` stehen folgende Bereiche bereit:
 Die Aufgaben werden über das lokale Webinterface mit den Dateien in `workspace/` ausgeführt. Die CLI enthält weiterhin `openproject-chain ui`, `serve`, `check`, `provision-csv` und `version`. Der Befehl `check` prüft Workshop-Server, OpenProject und optional die LLM-Verbindung ohne Aufgaben auszuführen.
 
 ---
+
 ## 6. Troubleshooting (Client)
 
 - **PowerShell blockiert `.\.venv\Scripts\Activate.ps1`:**

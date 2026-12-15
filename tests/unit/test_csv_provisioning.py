@@ -327,6 +327,14 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
             assert by_ref["WP-11"]["date"] == "2026-12-07"
             assert by_ref["WP-12"]["startDate"] == "2026-12-08"
             assert by_ref["WP-12"]["dueDate"] == "2026-12-14"
+            assert by_ref["WP-01"]["startDate"] == "2026-11-24"
+            assert by_ref["WP-01"]["dueDate"] == "2026-11-30"
+            assert by_ref["WP-04"]["startDate"] == "2026-12-15"
+            assert all(
+                by_ref[f"WP-{number:02d}"].get("startDate")
+                and by_ref[f"WP-{number:02d}"].get("dueDate")
+                for number in range(1, 10)
+            )
             assert by_ref["WP-10"]["date"] == "2027-02-08"
             assert all(by_ref[ref]["date"] for ref in ("WP-14", "WP-15", "WP-16"))
             assert all(
@@ -360,6 +368,13 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
             if extract_ref(wp["subject"], wp["description"]["raw"]) == "WP-10"
         )
         ada_milestone["date"] = "2027-01-01"
+        ada_first_task = next(
+            wp
+            for wp in fake.work_packages[ada_project["id"]]
+            if extract_ref(wp["subject"], wp["description"]["raw"]) == "WP-01"
+        )
+        ada_first_task.pop("startDate")
+        ada_first_task["dueDate"] = "2026-12-01"
         third = provision_from_csv(
             users_csv=users_csv,
             projects_csv=projects_csv,
@@ -367,8 +382,10 @@ def test_csv_live_provisioning_is_idempotent_and_syncs_server_db(tmp_path: Path)
             server_db=server_db,
         )
         assert third.ok
-        assert third.updated_count == 1
+        assert third.updated_count == 2
         assert ada_milestone["date"] == "2027-02-08"
+        assert ada_first_task["startDate"] == "2026-11-24"
+        assert ada_first_task["dueDate"] == "2026-12-01"
 
         ada_after = server_db.get_participant_by_display_name("Ada Lovelace")
         assert ada_after is not None
