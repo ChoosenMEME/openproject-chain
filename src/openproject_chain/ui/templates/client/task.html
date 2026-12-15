@@ -108,9 +108,9 @@
   {% endif %}
   <p>Wird nur nach deiner Freigabe im vorgesehenen Workflow angelegt.</p>
   <div class="ds-row">
-    <form method="post" action="/tasks/2c/decision" onsubmit="return confirm('Die angezeigten Änderungen jetzt in OpenProject übernehmen?')">
+    <form method="post" action="/tasks/2c/decision" onsubmit="return confirm('Das angezeigte Arbeitspaket jetzt in OpenProject erstellen?')">
       <input type="hidden" name="decision" value="approve">
-      <button type="submit" class="ds-btn ds-btn-primary">Freigeben und übernehmen</button>
+      <button type="submit" class="ds-btn ds-btn-primary">Freigeben und erstellen</button>
     </form>
     <form method="post" action="/tasks/2c/decision">
       <input type="hidden" name="decision" value="reject">
@@ -162,7 +162,7 @@
     {% set applied = result.events|selectattr('kind', 'equalto', 'applied_changes')|list %}
     {% if applied %}
       <p><strong>In OpenProject übernommen:</strong> {{ applied[-1].data.created }} erstellt, {{ applied[-1].data.skipped }} bereits vorhanden.</p>
-    {% elif result.final_state and result.final_state.get('approved') is sameas false and not pending %}
+    {% elif checkpoints and checkpoints[-1].data.values.approved is sameas false and not pending %}
       <p><strong>Abgelehnt:</strong> Keine Änderungen in OpenProject übernommen.</p>
     {% endif %}
   {% endif %}

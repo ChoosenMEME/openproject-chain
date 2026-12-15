@@ -53,7 +53,6 @@ from openproject_chain.server.provisioning import (
     ProjectProvisioner,
     execute_reset_request,
     reject_reset_request,
-    seed_stage_2_for_all_participants,
 )
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
@@ -507,11 +506,6 @@ def create_server_app(
             )
         typed_task_id = cast(TaskId, task_id)
         unlocked_tasks = db.set_task_unlocked(typed_task_id, body.unlocked)
-        stage_2_summary = (
-            await asyncio.to_thread(seed_stage_2_for_all_participants, db, prov)
-            if typed_task_id == "2A" and body.unlocked
-            else None
-        )
         event_payload = SSEEventPayload(
             event="task_unlocked" if body.unlocked else "task_locked",
             task_id=typed_task_id,
@@ -525,8 +519,6 @@ def create_server_app(
             "unlocked_tasks": unlocked_tasks,
             "notified_clients": notified,
         }
-        if stage_2_summary is not None:
-            payload["stage_2_seeding"] = stage_2_summary
         return payload
 
     @fastapi_app.post(

@@ -3,7 +3,7 @@
 **Experimenteller Branch:** Client und Server gemeinsam aus diesem Branch lokal bauen; nicht die
 Main-Images verwenden. Für einen Test separate Datenverzeichnisse und neue Kursprojekte verwenden.
 Bestehende Workspace-Dateien werden nicht überschrieben; Starter bei Bedarf gezielt zurücksetzen.
-Die alte Präsentation, Umfragen und legacy Planungstests sind noch nicht migriert.
+Die alte Präsentation und Teile der bisherigen Planungstests sind noch nicht migriert.
 
 > **Hinweis für Dozenten / Admins:** Die Einrichtung und Administration des zentralen Workshop-Servers, die initiale Einrichtung von OpenProject 18 (inkl. Aktivierung des MCP-Servers) sowie die CSV-Provisionierung sind in [SERVER_SETUP.md](docs/SERVER_SETUP.md) dokumentiert.
 
@@ -61,7 +61,7 @@ docker compose -f docker/docker-compose.client.yml up -d --build
 
 Öffnen Sie im Browser **http://localhost:8080**. Persistente Daten liegen im Docker-Volume `client_data` unter `/app/data`. Der Ordner `./workspace` ist als Bind-Mount nach `/app/workspace` eingebunden; bearbeitete Python-Dateien bleiben auf dem Host erhalten. Das Client-Image schreibt als Benutzer mit UID/GID 1000. Auf Linux muss dieser Benutzer den Host-Ordner `workspace/` beschreiben können.
 
-Die Image-Compose-Datei zieht bei jedem Start `ghcr.io/choosenmeme/openproject-chain-client:latest`. Für einen lokalen Build aus dem Repository verwenden Sie stattdessen `docker compose -f docker/docker-compose.client.yml up -d --build`.
+Die lokale Compose-Datei baut den Branch aus dem Quellcode. In `.env.client` die URL des Testservers eintragen; niemals den produktiven Workshop-Server für diesen Branch verwenden.
 
 ---
 
@@ -127,7 +127,7 @@ Danach kannst du im geklonten Projekt stattdessen `uv sync` und `uv run openproj
 
 ### Aufgaben bearbeiten
 
-Beim ersten Start werden `workspace/task_1a.py` bis `workspace/task_2c.py` angelegt. Vorhandene Dateien werden nicht überschrieben. Öffne die auf der Aufgabenseite angezeigte Datei in deinem lokalen Projektordner, ergänze die TODOs und speichere sie. Die schreibgeschützte Codeansicht aktualisiert sich automatisch. Zum Ausführen der gespeicherten Datei klicke auf „Ausführen“. Mit „Auf Starter zurücksetzen“ werden eigene Änderungen erst nach Bestätigung verworfen. Den Workspace-Pfad kannst du mit `WORKSPACE_DIR` anpassen.
+Beim ersten Start werden die vier aktiven Dateien `task_1a.py`, `task_1b.py`, `task_2b.py` und `task_2c.py` unter `workspace/` angelegt. Vorhandene Dateien werden nicht überschrieben. Öffne die auf der Aufgabenseite angezeigte Datei in deinem lokalen Projektordner, ergänze die TODOs und speichere sie. Die schreibgeschützte Codeansicht aktualisiert sich automatisch. Zum Ausführen der gespeicherten Datei klicke auf „Ausführen“. Mit „Auf Starter zurücksetzen“ werden eigene Änderungen erst nach Bestätigung verworfen. Den Workspace-Pfad kannst du mit `WORKSPACE_DIR` anpassen.
 
 ---
 

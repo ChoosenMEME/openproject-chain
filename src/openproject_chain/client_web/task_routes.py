@@ -42,8 +42,11 @@ TASK_INFO = {
 TASK_DETAILS: dict[TaskId, dict[str, Any]] = {
     "1A": {
         "summary": "Finde heraus, welche Arbeitspakete noch offen sind.",
-        "steps": ["Führe die fertige Datei aus.", "Untersuche die Tool-Aufrufe.",
-                  "Optional: Verändere die Frage im Prompt."],
+        "steps": [
+            "Führe die fertige Datei aus.",
+            "Untersuche die Tool-Aufrufe.",
+            "Optional: Verändere die Frage im Prompt.",
+        ],
         "checks": ["Der Agent liefert eine Antwort und liest Arbeitspakete."],
         "mode_note": "Lesend",
     },
@@ -55,15 +58,20 @@ TASK_DETAILS: dict[TaskId, dict[str, Any]] = {
     },
     "2B": {
         "summary": "Ein unvollständiger Entwurf soll automatisch verbessert werden.",
-        "steps": ["Ergänze decide: gültig oder zweimal korrigiert bedeutet Ende.",
-                  "Ersetze die feste Endkante durch eine bedingte Kante."],
+        "steps": [
+            "Ergänze decide: gültig oder zweimal korrigiert bedeutet Ende.",
+            "Ersetze die feste Endkante durch eine bedingte Kante.",
+        ],
         "checks": ["Der Graph prüft und korrigiert höchstens zweimal."],
         "mode_note": "Lesend",
     },
     "2C": {
         "summary": "Entscheide selbst, ob der Vorschlag in OpenProject übernommen wird.",
-        "steps": ["Ergänze interrupt mit dem Vorschlag.",
-                  "Kompiliere mit Checkpointer.", "Teste Ablehnen und Freigeben."],
+        "steps": [
+            "Ergänze interrupt mit dem Vorschlag.",
+            "Kompiliere mit Checkpointer.",
+            "Teste Ablehnen und Freigeben.",
+        ],
         "checks": ["Der Graph pausiert; erst die Freigabe erstellt das Arbeitspaket."],
         "mode_note": "Schreibend erst im vorgesehenen Freigabe-Workflow",
     },
@@ -115,10 +123,7 @@ def _check_result(task_id: TaskId, result: TaskExecution) -> str:
         has_final_ai = isinstance(trace, dict) and bool(
             str(trace.get("final_answer") or "").strip()
         )
-        tools_ok = (
-            isinstance(t1a, dict)
-            and bool(t1a.get("used_create_agent"))
-        )
+        tools_ok = isinstance(t1a, dict) and bool(t1a.get("used_create_agent"))
         return (
             "Erfolgreich abgeschlossen"
             if tools_ok and has_packages and no_errors and has_final_ai
@@ -563,7 +568,7 @@ def register_task_routes(
                     409,
                 )
         if pending["code_hash"] != workspace.read("2C")[1]:
-            return await page(request, "2C", "Code wurde geändert. Bitte Planung neu starten.")
+            return await page(request, "2C", "Code wurde geändert. Bitte Workflow neu starten.")
         if decision not in {"approve", "reject"}:
             return Response(status_code=400)
         key, _ = resolve_effective_api_key(session, settings)
@@ -584,7 +589,7 @@ def register_task_routes(
                 not isinstance(values, dict) or values.get("valid") is not True
             ):
                 return await page(
-                    request, "2C", "Nur gültige Projektpläne können übernommen werden."
+                    request, "2C", "Nur gültige Vorschläge können übernommen werden."
                 )
             result = await executor.run(
                 "2C",
@@ -647,7 +652,7 @@ def register_task_routes(
                     task_id="2C",
                     run_id=pending.get("run_id"),
                     status="completed",
-                    summary="Änderungen bestätigt und angewendet",
+                    summary="Arbeitspaket freigegeben",
                 ),
             )
         return RedirectResponse(url="/tasks/2c", status_code=303)

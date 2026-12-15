@@ -26,10 +26,6 @@
     {{ icon("users") }}
     <span>Teilnehmer-Matrix</span>
   </a>
-  <a href="/instructor#plenary-section">
-    {{ icon("compare") }}
-    <span>Plenums-Vergleich</span>
-  </a>
   <a href="/instructor/polls">
     {{ icon("bar_chart") }}
     <span>Umfragen</span>
@@ -347,8 +343,8 @@
           {% endfor %}
           <td>
             {% set progress = learning_progress.get(p.participant_id, {}) %}
-            {% set hint_count = (progress.get('1A', {}).get('hints', [])|length) + (progress.get('1B', {}).get('hints', [])|length) + (progress.get('2A', {}).get('hints', [])|length) + (progress.get('2B', {}).get('hints', [])|length) + (progress.get('2C', {}).get('hints', [])|length) %}
-            {% set solution_count = (1 if progress.get('1A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('1B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2C', {}).get('solution_unlocked_at') else 0) %}
+            {% set hint_count = (progress.get('1A', {}).get('hints', [])|length) + (progress.get('1B', {}).get('hints', [])|length) + (progress.get('2B', {}).get('hints', [])|length) + (progress.get('2C', {}).get('hints', [])|length) %}
+            {% set solution_count = (1 if progress.get('1A', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('1B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2B', {}).get('solution_unlocked_at') else 0) + (1 if progress.get('2C', {}).get('solution_unlocked_at') else 0) %}
             <strong class="opc-truncate">{{ hint_count }}/12 Tipps · {{ solution_count }}/4 Lös.</strong>
             <details><summary>Details</summary>
               {% for tid in task_ids %}

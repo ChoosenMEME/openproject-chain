@@ -56,11 +56,7 @@ def _suggest(state: State, extra: str = "") -> dict[str, str]:
 
 
 def generate(state: State) -> State:
-    proposal = (
-        {"title": "", "description": ""}
-        if state.get("test_invalid")
-        else _suggest(state)
-    )
+    proposal = {"title": "", "description": ""} if state.get("test_invalid") else _suggest(state)
     _event("node", "generate")
     return {"proposal": proposal}
 
@@ -118,11 +114,13 @@ def apply(state: State) -> State:
         assigned_project_id=project_id,
     ) as client:
         for wp in client.list_work_packages(project_id):
-            raw = (wp.get("description") or {}).get("raw", "")
+            description = wp.get("description")
+            raw = str(description.get("raw") or "") if isinstance(description, dict) else ""
             if marker in raw:
                 _event("applied_changes", {"created": 0, "skipped": 1})
                 return {"created_id": int(wp["id"])}
         task_type = next(t for t in client.list_types(project_id) if t["name"] == "Task")
+        new_status = next(t for t in client.list_statuses() if t["name"] == "New")
         created = client.create_work_package(
             project_id,
             {
@@ -131,7 +129,10 @@ def apply(state: State) -> State:
                     "format": "markdown",
                     "raw": proposal["description"].strip() + "\n\n" + marker,
                 },
-                "_links": {"type": {"href": f"/api/v3/types/{task_type['id']}"}},
+                "_links": {
+                    "type": {"href": f"/api/v3/types/{task_type['id']}"},
+                    "status": {"href": f"/api/v3/statuses/{new_status['id']}"},
+                },
             },
         )
     _event("applied_changes", {"created": 1, "skipped": 0})

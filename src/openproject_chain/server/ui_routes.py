@@ -27,7 +27,6 @@ from openproject_chain.server.provisioning import (
     ProjectProvisioner,
     execute_reset_request,
     reject_reset_request,
-    seed_stage_2_for_all_participants,
 )
 from openproject_chain.server.security import (
     INSTRUCTOR_SESSION_COOKIE,
@@ -230,13 +229,6 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
         typed_task_id = cast(TaskId, task_id)
         target_state = unlocked.strip().lower() == "true"
         unlocked_tasks = db.set_task_unlocked(typed_task_id, target_state)
-        stage_2_summary = (
-            await asyncio.to_thread(
-                seed_stage_2_for_all_participants, db, fastapi_app.state.provisioner
-            )
-            if typed_task_id == "2A" and target_state
-            else None
-        )
         await sse_bus.broadcast(
             SSEEventPayload(
                 event="task_unlocked" if target_state else "task_locked",
@@ -250,12 +242,6 @@ def register_instructor_ui(fastapi_app: FastAPI) -> None:
             if target_state
             else f"Aufgabe {typed_task_id} gesperrt."
         )
-        if stage_2_summary is not None:
-            msg += (
-                f" Stage 2 (Eskalation WP-06): {stage_2_summary['created']} neu, "
-                f"{stage_2_summary['skipped']} vorhanden, "
-                f"{stage_2_summary['failed']} fehlgeschlagen."
-            )
         return RedirectResponse(
             url=f"/instructor?flash={quote_plus(msg)}",
             status_code=status.HTTP_303_SEE_OTHER,

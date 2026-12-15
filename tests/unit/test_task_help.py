@@ -12,7 +12,7 @@ def test_task_help_is_sequential_idempotent_and_server_owned(tmp_path: Path) -> 
     login = client.post("/api/v1/client/login", json={"display_name": "Ada"}).json()
     auth = {"Authorization": f"Bearer {login['session_token']}"}
 
-    for tid in ("1A", "1B", "2A", "2B", "2C"):
+    for tid in ("1A", "1B", "2B", "2C"):
         help_url = f"/api/v1/client/tasks/{tid}/help"
         assert client.get(help_url).status_code == 401
         assert client.get(help_url, headers=auth).status_code == 403

@@ -14,4 +14,4 @@
 Vorbereitung: ausschließlich neue, dedizierte Kursprojekte verwenden.
 Im Instructor die Übungsprojekte vorbereiten (ersetzt deren Arbeitspakete).
 Alle vier Aufgaben zu Beginn sperren. Keine Stage-2-Eskalation.
-Alte Präsentation und Umfragen sind noch nicht auf diesen Branch angepasst.
+Die alte Präsentation muss noch angepasst werden. Die neuen Umfragen stehen in der JSON-Datei.

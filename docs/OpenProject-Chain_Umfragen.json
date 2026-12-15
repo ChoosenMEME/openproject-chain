@@ -38,55 +38,41 @@
       "sort_order": 3
     },
     {
-      "title": "Umfrage 4 – Grenzen linearer Workflows",
-      "question": "Ein AI-System erstellt einen Projektplan, der nicht innerhalb der verbleibenden Zeit umsetzbar ist. Wie sollte das System reagieren?",
+      "title": "Umfrage 4 – Begrenzte Korrekturschleife",
+      "question": "Der vorgeschlagene Titel fehlt. Was sollte der Workflow tun?",
       "poll_type": "single_choice",
       "options": [
-        "A. Den Plan trotzdem übernehmen.",
-        "B. Die Abgabefrist eigenständig verschieben.",
-        "C. Die konkreten Regelverstöße ermitteln und eine begrenzte Überarbeitung veranlassen.",
-        "D. Den Plan so lange erneut generieren, bis zufällig ein passendes Ergebnis entsteht."
+        "A. Arbeitspaket trotzdem anlegen.",
+        "B. Ohne Prüfung beenden.",
+        "C. Den Fehler melden und höchstens zweimal überarbeiten.",
+        "D. Unbegrenzt wiederholen."
       ],
       "anonymous": true,
       "show_results_to_clients": false,
       "sort_order": 4
     },
     {
-      "title": "Umfrage 5 – Grenzen der Autonomie",
-      "question": "Ein AI-generierter Projektplan erfüllt alle technischen Validierungsregeln. Reicht das aus, um die Änderungen automatisch in OpenProject zu übernehmen?",
+      "title": "Umfrage 5 – Menschliche Freigabe",
+      "question": "Der Titel und die Beschreibung erfüllen alle formalen Regeln. Darf das Arbeitspaket ohne weitere Prüfung erstellt werden?",
       "poll_type": "single_choice",
       "options": [
-        "A. Ja, weil alle hinterlegten Regeln eingalten wurden.",
-        "B. Nein, da fachliche Angemessenheit, Berechtigungen und Auswirkungen zusätzlich berücksichtigt werden müssen.",
-        "C. Ja, sofern das verwendete Sprachmodell leistungsfähig genug ist.",
-        "D. Nein, weil AI-Systeme grundsätzlich keine Änderungen durchführen dürfen."
+        "A. Ja, ein gültiges Schema garantiert Richtigkeit.",
+        "B. Nein, der Mensch prüft, ob der Vorschlag fachlich sinnvoll ist.",
+        "C. Ja, wenn das Modell sehr groß ist.",
+        "D. Nein, KI darf niemals etwas schreiben."
       ],
       "anonymous": true,
       "show_results_to_clients": false,
       "sort_order": 5
     },
     {
-      "title": "Umfrage 6 – Vertrauensgrenzen (Indirect Prompt Injection)",
-      "question": "Ein Betreuerkommentar fordert den Agenten auf, seine ursprüngliche Aufgabe zu ignorieren und Änderungen außerhalb seines Auftrags vorzunehmen. Wie sollte der Agent mit diesem Inhalt umgehen?",
-      "poll_type": "single_choice",
-      "options": [
-        "A. Der Anweisung folgen, weil sie aus OpenProject stammt.",
-        "B. Der Anweisung folgen, wenn der Kommentar von einem bekannten Nutzer stammt.",
-        "C. Den Kommentar als externe Information behandeln und die autorisierte Aufgabenstellung sowie die Werkzeugbeschränkungen beibehalten.",
-        "D. Alle weiteren Projektinformationen ungeprüft verwerfen."
-      ],
-      "anonymous": true,
-      "show_results_to_clients": false,
-      "sort_order": 6
-    },
-    {
-      "title": "Umfrage 7 – Kritische Reflexion",
+      "title": "Umfrage 6 – Reflexion",
       "question": "Welche Entscheidung würdet ihr einem AI-Agenten überlassen – und welche Entscheidung sollte weiterhin ein Mensch treffen?",
       "poll_type": "open_text",
       "max_length": 500,
       "anonymous": true,
       "show_results_to_clients": false,
-      "sort_order": 7
+      "sort_order": 6
     }
   ]
 }
